@@ -1,5 +1,83 @@
 'use strict';
 
+/* ================= Иконки (единый штриховой стиль) ================= */
+const ICONS = {
+  volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/>',
+  slow: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9.5 2h5"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/><path d="M8 22h8"/>',
+  play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+  cards: '<rect x="4" y="6" width="13" height="15" rx="2.5"/><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h9A1.5 1.5 0 0 1 20 4.5v12A1.5 1.5 0 0 1 18.5 18H17"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 7h6M9 11h4"/>',
+  layers: '<path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
+  grad: '<path d="m2 9 10-5 10 5-10 5-10-5Z"/><path d="M6 11.2V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-4.8"/><path d="M22 9v6"/>',
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  chat: '<path d="M7 10h10M7 14h6"/><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-2.9-.38-4.1-1.05L3 20.5l1.55-4.9A8.5 8.5 0 1 1 21 11.5Z"/>',
+  wave: '<path d="M3 14c2.5-6 5-6 7.5 0s5 6 7.5-4c1-4 2.2-5 3-5"/>',
+  flame: '<path d="M12 22c4.4 0 7-3 7-7.2 0-3.2-2-6.1-4.3-8.2-.4-.4-1.1 0-1 .5.2 1.4-.3 2.5-1.2 3C12 6.8 10.6 4 8.2 2.4c-.5-.3-1.1.1-1 .7.3 2.3-.5 4.2-1.9 6.1C4 10.9 5 14 5 14.8 5 19 7.6 22 12 22Z"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5.2"/>',
+  checkSq: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12 2.4 2.5 4.8-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  xCircle: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  arrowR: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+  arrowL: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+  chevR: '<path d="m9 6 6 6-6 6"/>',
+  flag: '<path d="M4 21V4"/><path d="M4 5h12l-2 4.5 2 4.5H4"/>',
+  trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M6 4h12v5a6 6 0 0 1-12 0V4Z"/><path d="M12 15v5"/><path d="M8 20h8"/>',
+  spark: '<path d="m12 3 1.9 5.5L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.5L12 3Z"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>',
+  wrench: '<path d="M14.7 6.3a4.5 4.5 0 0 0-5.8 5.8L3.6 17.4a1.9 1.9 0 0 0 2.7 2.7l5.3-5.3a4.5 4.5 0 0 0 5.8-5.8l-2.6 2.6-2.7-2.7 2.6-2.6Z"/>',
+  repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
+  moon: '<path d="M12 3a6.5 6.5 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  keyboard: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>',
+  /* Ситуации */
+  hand: '<path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2a8 8 0 0 1-6.9-4L3.2 14.5a2 2 0 0 1 3.3-2.2L8 14"/>',
+  car: '<path d="M5 17H3a1 1 0 0 1-1-1v-4l2.4-5.2A2 2 0 0 1 6.2 5.5h11.6a2 2 0 0 1 1.8 1.3L22 12v4a1 1 0 0 1-1 1h-2"/><circle cx="7.5" cy="17" r="2.2"/><circle cx="16.5" cy="17" r="2.2"/><path d="M9.7 17h4.6M3 12h18"/>',
+  train: '<rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><circle cx="9" cy="14.5" r="1"/><circle cx="15" cy="14.5" r="1"/><path d="m8 18-2 3M16 18l2 3"/>',
+  bowl: '<path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M8 19h8"/><path d="M12 11 19 4"/><path d="M15 11l5-4"/>',
+  bag: '<path d="M6 7h12l1 13H5L6 7Z"/><path d="M9 7V6a3 3 0 0 1 6 0v1"/>',
+  home: '<path d="m3 10.5 9-7 9 7"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/>',
+  card: '<rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4"/>',
+  heart: '<path d="M19.5 12.6 12 20l-7.5-7.4a4.8 4.8 0 0 1 6.8-6.8l.7.7.7-.7a4.8 4.8 0 0 1 6.8 6.8Z"/><path d="M12 9.5v4M10 11.5h4"/>',
+  box: '<path d="m12 2 9 4.8v10.4L12 22l-9-4.8V6.8L12 2Z"/><path d="M3 6.8 12 12l9-5.2"/><path d="M12 12v10"/>',
+  shield: '<path d="M12 2 4 5.5v6c0 5.2 3.4 9.2 8 10.5 4.6-1.3 8-5.3 8-10.5v-6L12 2Z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+};
+function ico(name, cls = '') {
+  return `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+const SIT_META = {
+  basics: { ic: 'hand', cls: 't-rose' },
+  taxi: { ic: 'car', cls: 't-amber' },
+  transport: { ic: 'train', cls: 't-indigo' },
+  food: { ic: 'bowl', cls: 't-terra' },
+  shop: { ic: 'bag', cls: 't-jade' },
+  home: { ic: 'home', cls: 't-plum' },
+  bank: { ic: 'card', cls: 't-slate' },
+  doctor: { ic: 'heart', cls: 't-teal' },
+  delivery: { ic: 'box', cls: 't-amber' },
+  talk: { ic: 'chat', cls: 't-indigo' },
+  sos: { ic: 'shield', cls: 't-rose' },
+};
+function sitBadge(id, extra = '') {
+  const m = SIT_META[id] || { ic: 'chat', cls: 't-rose' };
+  return `<span class="sit-badge ${m.cls} ${extra}">${ico(m.ic)}</span>`;
+}
+// Сетка 田字格 для коротких слов (1–4 чистых иероглифа); предложения отображаются свободно.
+function hanziDisplay(hz, opts = {}) {
+  const chars = [...hz];
+  if (!opts.plain && chars.length >= 1 && chars.length <= 4 && /^[\u4e00-\u9fff]+$/.test(hz)) {
+    return `<div class="tz-row ${opts.sm ? 'sm' : ''}" aria-label="${esc(hz)}">${chars.map((c) => `<div class="tz-cell"><span>${esc(c)}</span></div>`).join('')}</div>`;
+  }
+  return `<div class="hz ${opts.phrase ? 'phrase' : ''}">${esc(hz)}</div>`;
+}
+
 /* ================= Данные ================= */
 const _seen = new Set();
 function extraWords(l) { return typeof COURSE_EXTRA !== 'undefined' && COURSE_EXTRA[l] ? '\n' + COURSE_EXTRA[l].trim() : ''; }
@@ -38,6 +116,7 @@ const DEFAULT_STATE = {
     autoplay: true,
     showPinyin: true,
     hanziOnly: true,  // ответ только иероглифами (набор на китайской клавиатуре)
+    theme: 'auto',    // auto | light | dark
   },
   tones: { right: 0, total: 0, best: 0 },
 };
@@ -57,6 +136,38 @@ function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* приватный режим */ }
 }
 
+/* ================= Тема оформления ================= */
+const THEME_NAMES = { auto: 'Авто', light: 'Светлая', dark: 'Тёмная' };
+function isDarkNow() {
+  const th = S.settings.theme || 'auto';
+  return th === 'dark' || (th === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+}
+function applyTheme() {
+  const th = S.settings.theme || 'auto';
+  if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th;
+  else delete document.documentElement.dataset.theme;
+  const lbl = document.getElementById('themeLabel');
+  if (lbl) lbl.textContent = THEME_NAMES[th] || 'Авто';
+  const dark = isDarkNow();
+  document.querySelectorAll('[data-theme-toggle] svg').forEach((svg) => {
+    svg.innerHTML = dark ? ICONS.sun : ICONS.moon;
+  });
+}
+function cycleTheme() {
+  const order = ['auto', 'dark', 'light'];
+  const cur = S.settings.theme || 'auto';
+  S.settings.theme = order[(order.indexOf(cur) + 1) % order.length];
+  save();
+  applyTheme();
+  toast('Тема: ' + THEME_NAMES[S.settings.theme].toLowerCase());
+  if (location.hash.startsWith('#/settings')) renderSettings();
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-theme-toggle]')) cycleTheme();
+});
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+applyTheme();
+
 const DAY = 86400000;
 function todayKey(d = new Date()) {
   const z = (n) => String(n).padStart(2, '0');
@@ -69,9 +180,22 @@ function streak() {
   while (S.days[todayKey(d)] && S.days[todayKey(d)].rev) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
+function weekDotsHtml() {
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const k = todayKey(d);
+    const rev = (S.days[k] && S.days[k].rev) || 0;
+    const wd = d.toLocaleDateString('ru-RU', { weekday: 'short' });
+    out.push(`<span class="${rev ? 'on' : ''} ${i === 0 ? 'today' : ''}" title="${esc(wd)}: ${rev}"></span>`);
+  }
+  return `<div class="week-dots" aria-label="Активность за последние 7 дней">${out.join('')}</div>`;
+}
 
 /* ================= Озвучка ================= */
 let voices = [];
+let activeSeq = null;
+let activePlayEl = null;
 function loadVoices() {
   if (!('speechSynthesis' in window)) return;
   voices = speechSynthesis.getVoices().filter((v) => /^zh|cmn/i.test(v.lang));
@@ -88,16 +212,60 @@ if ('speechSynthesis' in window) {
   loadVoices();
   speechSynthesis.onvoiceschanged = loadVoices;
 }
-function speak(text, rate) {
+function clearSpeechUI() {
+  document.querySelectorAll('.speaking').forEach((el) => el.classList.remove('speaking'));
+  document.querySelectorAll('.is-speaking').forEach((el) => el.classList.remove('is-speaking'));
+  if (activeSeq && activeSeq.btn && activeSeq.btn.isConnected) {
+    activeSeq.btn.innerHTML = activeSeq.idleHtml;
+  }
+  activeSeq = null;
+  activePlayEl = null;
+}
+function stopSpeech() {
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  clearSpeechUI();
+}
+function speak(text, rate, btn) {
   if (!('speechSynthesis' in window)) { toast('Браузер не поддерживает озвучку'); return; }
+  if (btn && activePlayEl === btn && speechSynthesis.speaking) { stopSpeech(); return; }
+  stopSpeech();
   const clean = text.replace(/…/g, '');
-  speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(clean);
   u.lang = 'zh-CN';
   u.rate = rate || S.settings.rate;
   const v = voices.find((x) => x.name === S.settings.voice) || voices[0];
   if (v) u.voice = v;
+  if (btn) {
+    activePlayEl = btn;
+    const row = btn.closest('.phrase');
+    u.onstart = () => { if (activePlayEl === btn) { btn.classList.add('speaking'); if (row) row.classList.add('is-speaking'); } };
+    const done = () => { if (activePlayEl === btn) { btn.classList.remove('speaking'); if (row) row.classList.remove('is-speaking'); activePlayEl = null; } };
+    u.onend = done; u.onerror = done;
+  }
   speechSynthesis.speak(u);
+}
+function speakSequence(texts, rowSelector, btn, idleHtml) {
+  if (!('speechSynthesis' in window)) { toast('Браузер не поддерживает озвучку'); return; }
+  if (activeSeq && activeSeq.btn === btn) { stopSpeech(); return; }
+  stopSpeech();
+  const seq = { btn, idleHtml, cancelled: false };
+  activeSeq = seq;
+  if (btn) btn.innerHTML = `${ico('stop', 'fill')} Остановить`;
+  const v = voices.find((x) => x.name === S.settings.voice) || voices[0];
+  const rows = rowSelector ? Array.from(app.querySelectorAll(rowSelector)) : [];
+  texts.forEach((t, idx) => {
+    const u = new SpeechSynthesisUtterance(t.replace(/…/g, ''));
+    u.lang = 'zh-CN'; u.rate = S.settings.rate; if (v) u.voice = v;
+    u.onstart = () => {
+      if (activeSeq !== seq) return;
+      rows.forEach((r, j) => r.classList.toggle('is-speaking', j === idx));
+    };
+    if (idx === texts.length - 1) {
+      const done = () => { if (activeSeq === seq) clearSpeechUI(); };
+      u.onend = done; u.onerror = done;
+    }
+    speechSynthesis.speak(u);
+  });
 }
 
 /* ================= Распознавание речи ================= */
@@ -115,7 +283,6 @@ function normHz(s) { return s.replace(/[，。！？、,.!?…\s「」“”]/g,
 function similarity(target, heard) {
   const t = [...normHz(target)], h = [...normHz(heard)];
   if (!t.length) return 0;
-  // LCS
   const dp = Array(h.length + 1).fill(0);
   for (let i = 1; i <= t.length; i++) {
     let prev = 0;
@@ -153,7 +320,7 @@ const SYL_RE = new RegExp(`(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?[${V}]+(?:ng(?![$
 function syllables(py) { return (py.toLowerCase().replace(/[^a-z' üāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ-]/g, ' ').match(SYL_RE) || []); }
 function toneOf(syl) { for (const ch of syl) if (TONE_MAP[ch]) return TONE_MAP[ch]; return 5; }
 function tonesOf(py) { return syllables(py).map(toneOf); }
-function plain(s) { return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+function plain(s) { return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 function colorPinyin(py) {
   return esc(py).replace(SYL_RE, (m) => `<span class="t${toneOf(m)}">${m}</span>`);
 }
@@ -163,21 +330,33 @@ const app = document.getElementById('app');
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
-function playBtn(text, cls = '') { return `<button class="play ${cls}" data-say="${esc(text)}" aria-label="Прослушать">🔊</button>`; }
+function playBtn(text, cls = '') {
+  return `<button type="button" class="play ${cls}" data-say="${esc(text)}" aria-label="Прослушать">${ico('volume')}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></button>`;
+}
+function slowBtn(text, label = 'Медленно') {
+  return `<button type="button" class="btn sm soft" data-say="${esc(text)}" data-rate="0.5" aria-label="Произнести медленно">${ico('slow')}${label ? ' ' + label : ''}</button>`;
+}
+function slowRoundBtn(text) {
+  return `<button type="button" class="play" data-say="${esc(text)}" data-rate="0.5" aria-label="Медленно" title="Медленно (0.5×)">${ico('slow')}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></button>`;
+}
 let toastTimer;
 function toast(msg) {
   let t = document.getElementById('toast');
   if (!t) {
-    t = document.createElement('div'); t.id = 'toast';
-    t.style.cssText = 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:20;font-size:14px;max-width:90vw;text-align:center';
+    t = document.createElement('div');
+    t.id = 'toast';
+    t.className = 'toast';
+    t.setAttribute('role', 'status');
     document.body.appendChild(t);
   }
-  t.textContent = msg; t.style.display = 'block';
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2600);
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); }, 2500);
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-say]');
-  if (b) { e.preventDefault(); speak(b.dataset.say, b.dataset.rate ? +b.dataset.rate : undefined); }
+  if (b) { e.preventDefault(); speak(b.dataset.say, b.dataset.rate ? +b.dataset.rate : undefined, b); }
 });
 
 /* ================= Интервальное повторение ================= */
@@ -189,7 +368,6 @@ function dueCards() {
 }
 function newCards() {
   const left = Math.max(0, S.settings.newPerDay - today().new);
-  // HSK идёт строго по уровням; практичные слова и фразы подмешиваются каждой третьей карточкой
   const hsk = HSK_DECKS.filter(deckOn).flatMap((k) => DECKS[k].words).filter((w) => !S.cards[w.id]);
   const prac = PRACTICAL_DECKS.filter(deckOn).flatMap((k) => DECKS[k].words).filter((w) => !S.cards[w.id]);
   const out = [];
@@ -199,6 +377,13 @@ function newCards() {
     else out.push(hsk[i++]);
   }
   return out;
+}
+function updateSideBadge() {
+  const el = document.getElementById('sideDue');
+  if (!el) return;
+  const n = dueCards().length + newCards().length;
+  el.textContent = n > 99 ? '99+' : String(n);
+  el.hidden = !n;
 }
 function grade(id, g) { // g: 0 снова, 1 трудно, 2 хорошо, 3 легко
   const isNew = !S.cards[id];
@@ -222,6 +407,7 @@ function grade(id, g) { // g: 0 снова, 1 трудно, 2 хорошо, 3 л
   if (!t.ids) t.ids = [];
   if (!t.ids.includes(id)) t.ids.push(id);
   save();
+  updateSideBadge();
 }
 function nextIvLabel(id, g) {
   const c = S.cards[id] || { iv: 0, ef: 2.5, reps: 0 };
@@ -246,16 +432,26 @@ const routes = {
   lessons: renderLessons,
   settings: renderSettings,
 };
+let lastRoute = null;
 function router() {
   const [, page = '', arg] = location.hash.split('/');
-  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', (a.dataset.tab === (page || 'home'))));
+  const curTab = page || 'home';
+  document.querySelectorAll('[data-tab]').forEach((a) => a.classList.toggle('active', a.dataset.tab === curTab));
   setFocus((page === 'lessons' || page === 'review') && arg === 'go', page === 'review' ? '#/review' : '#/lessons');
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopSpeech();
+  const routeKey = page + '/' + (arg || '');
   (routes[page] || renderHome)(arg);
+  if (routeKey !== lastRoute) {
+    lastRoute = routeKey;
+    app.classList.remove('view-enter');
+    void app.offsetWidth;
+    app.classList.add('view-enter');
+  }
+  updateSideBadge();
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', router);
-// Режим занятия: прячем нижнее меню, кнопки действий прилипают к низу экрана, в шапке — «Выйти».
+// Режим занятия: прячем меню, кнопки действий прилипают к низу экрана, в шапке — «Выйти».
 function setFocus(on, exit) {
   document.body.classList.toggle('focus', !!on);
   const x = document.getElementById('focusExit'); if (x && exit) x.href = exit;
@@ -269,43 +465,107 @@ function renderHome() {
   const h = new Date().getHours();
   const hello = h < 12 ? '早上好' : h < 18 ? '下午好' : '晚上好';
   const helloPy = h < 12 ? 'Zǎoshang hǎo' : h < 18 ? 'Xiàwǔ hǎo' : 'Wǎnshang hǎo';
+  const totalLessons = course().length;
+  const doneLessons = course().filter(lessonState).length;
   app.innerHTML = `
-    <h1><span class="hz">${hello}</span>, Артём! ${playBtn(hello)}</h1>
-    <p class="muted" style="margin-top:-6px">${helloPy}</p>
-    <div class="grid grid-3">
-      <div class="card stat"><b>${streak()}</b><span>дней подряд</span></div>
-      <div class="card stat"><b>${t.rev}</b><span>повторено сегодня</span></div>
-      <div class="card stat"><b>${learned}</b><span>слов в изучении</span></div>
+    <div class="home-hello">
+      <div>
+        <div class="hello-py">${helloPy}</div>
+        <h1><span class="hz-greet">${hello}</span><span class="hello-name">, Артём</span> ${playBtn(hello, 'sm')}</h1>
+      </div>
     </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-ic fire">${ico('flame')}</span></div>
+        <div>
+          <div class="stat-val">${streak()}</div>
+          <div class="stat-lbl">дней подряд</div>
+        </div>
+        ${weekDotsHtml()}
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-ic rev">${ico('repeat')}</span></div>
+        <div>
+          <div class="stat-val">${t.rev}</div>
+          <div class="stat-lbl">повторено сегодня</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-ic book">${ico('book')}</span></div>
+        <div>
+          <div class="stat-val">${learned}</div>
+          <div class="stat-lbl">слов в изучении</div>
+        </div>
+      </div>
+    </div>
+
     ${nextLessonCard()}
+
     ${due + nw ? `<a class="card due-card" href="#/learn">
-      <span class="ic">🃏</span><span><b>Карточки на сегодня: ${due + nw}</b><small>${due ? `повторить ${due}` : ''}${due && nw ? ' · ' : ''}${nw ? `новых ${nw}` : ''} · около ${Math.max(1, Math.round((due + nw) * 0.25))} мин</small></span><span class="go">→</span>
-    </a>` : `<div class="done-line">✅ Карточки на сегодня повторены</div>`}
+      <span class="due-ic">${ico('cards')}</span>
+      <span>
+        <b>Карточки на сегодня: ${due + nw}</b>
+        <small>${due ? `повторить ${due}` : ''}${due && nw ? ' · ' : ''}${nw ? `новых ${nw}` : ''} · около ${Math.max(1, Math.round((due + nw) * 0.25))} мин</small>
+      </span>
+      <span class="go">${ico('chevR')}</span>
+    </a>` : `<div class="done-line">${ico('checkCircle')} Карточки на сегодня повторены</div>`}
+
     ${isStandalone() || S.hideInstall ? '' : `<div class="card install-card">
-      <button class="close" id="hideInstall" aria-label="Скрыть">✕</button>
-      <div><b>📲 Установить как приложение</b><div class="muted small">Будет открываться с главного экрана и работать без интернета — пригодится в Китае.</div></div>
-      <button class="btn primary sm" id="installBtn" ${installPrompt ? '' : 'hidden'}>Установить</button>
-      ${installPrompt ? '' : '<div class="muted small">Android (Chrome): меню ⋮ → «Добавить на главный экран» / «Установить приложение».</div>'}
+      <button type="button" class="close" id="hideInstall" aria-label="Скрыть">${ico('x')}</button>
+      <span class="sit-badge t-rose" style="margin:0">${ico('phone')}</span>
+      <div>
+        <b>Установить как приложение</b>
+        <div class="muted small" style="margin-top:2px">Откроется с главного экрана и будет работать без интернета — удобно в Китае.</div>
+        <button type="button" class="btn primary sm" id="installBtn" style="margin-top:10px" ${installPrompt ? '' : 'hidden'}>Установить</button>
+        ${installPrompt ? '' : '<div class="muted small" style="margin-top:4px">Android (Chrome): меню ⋮ → «Добавить на главный экран». iPhone (Safari): «Поделиться» → «На экран Домой».</div>'}
+      </div>
     </div>`}
-    <h2>Путь до HSK 4</h2>
-    <div class="card">${levelBars()}</div>
-    <h2>Чем заняться</h2>
-    <div class="sit-grid">
-      <a class="sit" href="#/phrases"><span class="ic">💬</span><b>Фразы</b><small>такси, кафе, аренда, банк, врач</small></a>
-      <a class="sit" href="#/tones"><span class="ic">🎵</span><b>Тренажёр тонов</b><small>учимся слышать тоны</small></a>
-      <a class="sit" href="#/grammar"><span class="ic">📘</span><b>Грамматика</b><small>${ALL_GRAMMAR.length} коротких тем, HSK 1–4</small></a>
-      <a class="sit" href="#/dict"><span class="ic">🔎</span><b>Словарь</b><small>${ALL_WORDS.length} слов и фраз</small></a>
+
+    <div class="sec-head">
+      <h2>Путь до HSK 4</h2>
+      <span class="sec-meta">${doneLessons} из ${totalLessons} уроков</span>
     </div>
-    <details class="card small howto"><summary><b>Как заниматься</b></summary>
-      <ol style="margin:10px 0 0;padding-left:20px">
+    <div class="card">${levelBars()}</div>
+
+    <div class="sec-head">
+      <h2>Практика и справочник</h2>
+    </div>
+    <div class="sit-grid">
+      <a class="sit" href="#/phrases">
+        <span class="sit-badge t-indigo">${ico('chat')}</span>
+        <b>Фразы</b>
+        <small>такси, кафе, аренда, банк, врач</small>
+      </a>
+      <a class="sit" href="#/tones">
+        <span class="sit-badge t-amber">${ico('wave')}</span>
+        <b>Тренажёр тонов</b>
+        <small>учимся слышать и отличать тоны</small>
+      </a>
+      <a class="sit" href="#/grammar">
+        <span class="sit-badge t-jade">${ico('book')}</span>
+        <b>Грамматика</b>
+        <small>${ALL_GRAMMAR.length} коротких тем, HSK 1–4</small>
+      </a>
+      <a class="sit" href="#/dict">
+        <span class="sit-badge t-slate">${ico('search')}</span>
+        <b>Словарь</b>
+        <small>${ALL_WORDS.length} слов и фраз</small>
+      </a>
+    </div>
+
+    <details class="card small howto" style="margin-top:16px">
+      <summary><span class="hw-l">${ico('compass')} Как заниматься</span></summary>
+      <ol>
         <li>Один урок за 1–2 дня: слова → диалог → грамматика → домашка. Всё, что не получилось, можно «Доделать».</li>
         <li>Каждый день 5–10 минут карточек: система сама покажет, что пора повторить.</li>
-        <li>Всё произносите <b>вслух</b>, даже если сидите один. Цель — говорить, а не узнавать.</li>
-        <li>Перед ситуацией (аренда, банк, врач) откройте нужный раздел фраз и прогоните его с микрофоном 🎤.</li>
-        <li>Раз в пару дней 5 минут тренажёра тонов: без тонов вас будут переспрашивать.</li>
+        <li>Всё произносите <b>вслух</b>, даже если сидите один. Цель — говорить, а не просто узнавать иероглифы.</li>
+        <li>Перед реальной ситуацией (аренда, банк, врач) откройте нужный раздел фраз и прогоните его с микрофоном.</li>
+        <li>Раз в пару дней уделяйте 5 минут тренажёру тонов — без тонов вас будут переспрашивать.</li>
       </ol>
     </details>
-    ${!('speechSynthesis' in window) || !voices.length ? '<div class="notice">Если звук не работает: нужен китайский голос в системе. На iPhone/Mac: Настройки → Универсальный доступ → Устно → Голоса → Китайский. На Android: установите «Синтез речи Google» и китайский язык.</div>' : ''}
+
+    ${!('speechSynthesis' in window) || !voices.length ? `<div class="notice">${ico('info')}<span>Если звук не работает, нужен китайский голос в системе. На iPhone/Mac: Настройки → Универсальный доступ → Устно → Голоса → Китайский. На Android: установите «Синтез речи Google» и китайский язык.</span></div>` : ''}
   `;
 }
 
@@ -318,14 +578,24 @@ function levelBars() {
     const lessons = course().filter((L) => L.lvl === d.level);
     const ld = lessons.filter(lessonState).length;
     const here = next.lvl === d.level;
-    return `<details class="lvl-row path"${here ? ' open' : ''}><summary>
-      <div class="row" style="justify-content:space-between"><b>${d.name}${here ? ' <span class="pill ok">вы здесь</span>' : ''}</b><span class="muted small">уроки ${ld}/${lessons.length} · слова ${inL}/${n} · выучено ${solid}</span></div>
-      <div class="progress two"><div class="p-in" style="width:${(inL / n) * 100}%"></div><div class="p-solid" style="width:${(solid / n) * 100}%"></div></div></summary>
+    return `<details class="lvl-row path"${here ? ' open' : ''}>
+      <summary>
+        <div class="row between">
+          <span><b>${d.name}</b>${here ? ' <span class="pill accent">вы здесь</span>' : ''}<span class="chev" aria-hidden="true"></span></span>
+          <span class="muted small tnum">уроки ${ld}/${lessons.length} · слова ${inL}/${n} · выучено ${solid}</span>
+        </div>
+        <div class="progress two"><div class="p-in" style="width:${(inL / n) * 100}%"></div><div class="p-solid" style="width:${(solid / n) * 100}%"></div></div>
+      </summary>
       <div class="path-list">${lessons.map((L) => {
         const st = lessonState(L), cur = L === next;
-        return `<a href="#/lessons/i${L.n}" class="path-item ${st ? 'done' : ''} ${cur ? 'cur' : ''}"><span class="mk">${st ? '✓' : cur ? '▶' : '○'}</span><span class="nm">${L.num}${L.part ? '.' + L.part : ''}. <span class="hz">${esc(L.zh)}</span> <small class="muted">${esc(L.ru)}</small></span><span class="sc">${st ? st.score + '%' : cur ? 'следующий' : ''}</span></a>`;
-      }).join('')}</div></details>`;
-  }).join('') + '<p class="muted small" style="margin:4px 0 0">Нажмите на уровень, чтобы раскрыть список уроков: ✓ пройден, ▶ следующий, ○ впереди. Нажмите на урок — откроется его содержание. «Выучено» — слово держится в памяти 3+ недели.</p>';
+        return `<a href="#/lessons/i${L.n}" class="path-item ${st ? 'done' : ''} ${cur ? 'cur' : ''}">
+          <span class="mk">${st ? '✓' : cur ? '▶' : L.num}</span>
+          <span class="nm">${L.num}${L.part ? '.' + L.part : ''}. <span class="hz">${esc(L.zh)}</span> <small class="muted">${esc(L.ru)}</small></span>
+          <span class="sc">${st ? st.score + '%' : cur ? 'следующий' : ''}</span>
+        </a>`;
+      }).join('')}</div>
+    </details>`;
+  }).join('') + '<p class="muted small" style="margin:10px 0 0"><span class="dot accent-dot"></span>в изучении · <span class="dot strong"></span>выучено (держится в памяти 3+ недели). Нажмите на уровень, чтобы раскрыть уроки.</p>';
 }
 
 /* ---------- Карточки ---------- */
@@ -333,7 +603,6 @@ let session = null;
 function startSession() {
   const due = shuffle(dueCards());
   const nw = newCards();
-  // новые вперемешку с повторением
   const q = [...due];
   nw.forEach((w, i) => q.splice(Math.min(q.length, (i + 1) * 3), 0, w));
   session = { queue: q.map((w) => w.id), total: q.length, done: 0, revealed: false, mode: null };
@@ -341,16 +610,23 @@ function startSession() {
 function cardMode(w) {
   const m = S.settings.mode;
   if (m !== 'mixed') return m;
-  if (!S.cards[w.id]) return 'read'; // новое слово сначала просто знакомимся
+  if (!S.cards[w.id]) return 'read';
   return pick(['read', 'listen', 'speak', 'speak']);
 }
 function renderLearn() {
   if (!session || !session.queue.length) startSession();
   if (!session.queue.length) {
-    app.innerHTML = `<div class="card empty"><div class="big-emoji">🎉</div><h2>На сегодня всё!</h2>
+    app.innerHTML = `<div class="card empty">
+      <div class="empty-badge">${ico('checkCircle')}</div>
+      <h2>На сегодня всё!</h2>
       <p class="muted">Повторение на сегодня закончено. Новые слова приходят из уроков — карточки с ними появятся завтра.</p>
-      <a class="btn primary big" href="#/lessons/${nextLesson().n}">Следующий урок →</a>
-      <div class="row" style="justify-content:center;margin-top:10px"><a class="btn" href="#/review">✍️ Свободный повтор</a><a class="btn" href="#/phrases">💬 Фразы</a><a class="btn" href="#/tones">🎵 Тоны</a></div></div>`;
+      <a class="btn primary big" href="#/lessons/${nextLesson().n}" style="max-width:340px;margin-top:8px">Следующий урок ${ico('arrowR')}</a>
+      <div class="row center" style="margin-top:10px">
+        <a class="btn sm soft" href="#/review">${ico('pen')} Свободный повтор</a>
+        <a class="btn sm soft" href="#/phrases">${ico('chat')} Фразы</a>
+        <a class="btn sm soft" href="#/tones">${ico('wave')} Тоны</a>
+      </div>
+    </div>`;
     session = null;
     setFocus(false);
     return;
@@ -364,36 +640,41 @@ function renderLearn() {
   const isPhrase = w.deck === 'phr';
   const pct = Math.round((session.done / Math.max(1, session.total)) * 100);
   const rv = session.revealed;
-  const pyLine = `<div class="py">${colorPinyin(w.py)}</div>`;
+  const pyLine = `<div class="py ${rv ? 'reveal-in' : ''}">${colorPinyin(w.py)}</div>`;
   let front = '';
   if (mode === 'read') {
-    front = `<div class="hz ${isPhrase ? 'phrase' : ''}">${esc(w.hz)}</div>${S.settings.showPinyin || rv ? pyLine : ''}`;
+    front = `${hanziDisplay(w.hz, { phrase: isPhrase })}${S.settings.showPinyin || rv ? pyLine : ''}`;
   } else if (mode === 'listen') {
-    front = rv ? `<div class="hz ${isPhrase ? 'phrase' : ''}">${esc(w.hz)}</div>${pyLine}` : `<div>${playBtn(w.hz, 'big')}</div><div class="hint">Послушайте и вспомните значение</div>`;
+    front = rv ? `${hanziDisplay(w.hz, { phrase: isPhrase })}${pyLine}` : `<div>${playBtn(w.hz, 'big')}</div><div class="hint">Послушайте и вспомните значение</div>`;
   } else {
-    front = `<div class="prompt">${esc(w.ru)}</div><div class="hint">${rv ? '' : 'Скажите вслух по-китайски, потом проверьте'}</div>`;
-    if (rv) front += `<div class="hz ${isPhrase ? 'phrase' : ''}">${esc(w.hz)}</div>${pyLine}`;
+    front = `<div class="prompt">${esc(w.ru)}</div>${rv ? '' : '<div class="hint">Скажите вслух по-китайски, потом проверьте</div>'}`;
+    if (rv) front += `<div class="reveal-in">${hanziDisplay(w.hz, { phrase: isPhrase })}${pyLine}</div>`;
   }
-  const back = rv && mode !== 'speak' ? `<div class="ru">${esc(w.ru)}</div>` : '';
+  const back = rv && mode !== 'speak' ? `<div class="ru reveal-in">${esc(w.ru)}</div>` : '';
   const modeName = { read: 'Читаю → значение', listen: 'Слушаю → значение', speak: 'Говорю по-китайски' }[mode];
   app.innerHTML = `
     <div class="progress"><div style="width:${pct}%"></div></div>
-    <div class="row" style="justify-content:space-between;margin-bottom:8px">
-      <span class="deck-tag">${DECKS[w.deck].name}${isNew ? ' · новое' : ''} · ${modeName}</span>
-      <span class="muted small">${session.queue.length} осталось</span>
+    <div class="row between" style="margin-bottom:10px">
+      <span class="deck-tag ${isNew ? 'new' : ''}">${DECKS[w.deck].name}${isNew ? ' · новое' : ''} · ${modeName}</span>
+      <span class="muted small tnum">${session.queue.length} осталось</span>
     </div>
     <div class="card flash">
       ${front}
       ${back}
-      ${rv || mode !== 'listen' ? `<div class="row" style="justify-content:center">${(rv || mode === 'read') ? playBtn(w.hz) : ''}${rv ? `<button class="btn sm" data-say="${esc(w.hz)}" data-rate="0.5">🐢 медленно</button>` : ''}${rv && SR ? `<button class="btn sm" id="mic">🎤 Проверить произношение</button>` : ''}</div><div id="recres" class="rec-result"></div>` : ''}
+      ${rv || mode !== 'listen' ? `<div class="row center" style="margin-top:4px">${(rv || mode === 'read') ? playBtn(w.hz) : ''}${rv ? slowBtn(w.hz) : ''}${rv && SR ? `<button type="button" class="btn sm soft" id="mic">${ico('mic')} Произношение</button>` : ''}</div><div id="recres" class="rec-result"></div>` : ''}
     </div>
-    ${rv ? `
-      <div class="grades">
-        <button class="again" data-g="0">Снова<small>${nextIvLabel(w.id, 0)}</small></button>
-        <button data-g="1">Трудно<small>${nextIvLabel(w.id, 1)}</small></button>
-        <button class="good" data-g="2">Хорошо<small>${nextIvLabel(w.id, 2)}</small></button>
-        <button data-g="3">Легко<small>${nextIvLabel(w.id, 3)}</small></button>
-      </div>` : `<button class="btn primary big" id="reveal">Показать ответ</button><p class="muted small" style="text-align:center">Пробел — показать, 1–4 — оценка</p>`}
+    <div class="actions">
+      ${rv ? `
+        <div class="grades">
+          <button type="button" class="again" data-g="0">Снова<small>${nextIvLabel(w.id, 0)}</small></button>
+          <button type="button" class="hard" data-g="1">Трудно<small>${nextIvLabel(w.id, 1)}</small></button>
+          <button type="button" class="good" data-g="2">Хорошо<small>${nextIvLabel(w.id, 2)}</small></button>
+          <button type="button" class="easy" data-g="3">Легко<small>${nextIvLabel(w.id, 3)}</small></button>
+        </div>
+        <div class="kbd-hint"><span><span class="kbd">1–4</span> оценка</span></div>`
+        : `<button type="button" class="btn primary big" id="reveal">Показать ответ</button>
+        <div class="kbd-hint"><span><span class="kbd">Пробел</span> показать ответ</span><span><span class="kbd">1–4</span> оценка</span></div>`}
+    </div>
   `;
   if (!rv && S.settings.autoplay && (mode === 'listen' || mode === 'read')) speak(w.hz);
   if (rv && S.settings.autoplay && mode === 'speak') speak(w.hz);
@@ -408,33 +689,34 @@ function renderTypeCard(w) {
   const st = session.tstate || 'ask';
   const tries = session.ttries || 0;
   const done = st !== 'ask';
+  const isNew = !S.cards[w.id];
   const ex = done ? exampleFor(w) : null;
   const pct = Math.round((session.done / Math.max(1, session.total)) * 100);
   app.innerHTML = `
     <div class="progress"><div style="width:${pct}%"></div></div>
-    <div class="row" style="justify-content:space-between;margin-bottom:8px">
-      <span class="deck-tag">${DECKS[w.deck].name}${S.cards[w.id] ? '' : ' · новое'}</span>
-      <span class="muted small">${session.queue.length} осталось</span>
+    <div class="row between" style="margin-bottom:10px">
+      <span class="deck-tag ${isNew ? 'new' : ''}">${DECKS[w.deck].name}${isNew ? ' · новое' : ''}</span>
+      <span class="muted small tnum">${session.queue.length} осталось</span>
     </div>
     <div class="card flash">
-      <div class="muted small">Напишите по-китайски</div>
+      <div class="eyebrow">Напишите по-китайски</div>
       <div class="prompt">${esc(w.ru)}</div>
       ${done ? `
-        <div class="answer ${st === 'right' ? 'ok' : 'bad'}">${st === 'right' ? (tries ? '✅ Верно, со второй попытки' : '✅ Верно!') : '📖 Правильный ответ:'}</div>
-        <div class="hz ${w.deck === 'phr' ? 'phrase' : ''}">${esc(w.hz)}</div>
-        <div class="py">${colorPinyin(w.py)}</div>
+        <div class="answer reveal-in ${st === 'right' ? 'ok' : 'bad'}">${st === 'right' ? `${ico('check')} ${tries ? 'Верно, со второй попытки' : 'Верно!'}` : `${ico('book')} Правильный ответ`}</div>
+        <div class="reveal-in">${hanziDisplay(w.hz, { phrase: w.deck === 'phr' })}</div>
+        <div class="py reveal-in">${colorPinyin(w.py)}</div>
         ${session.lastInput ? answerDiff(session.lastInput, w) : ''}
-        <div class="row" style="justify-content:center">${playBtn(w.hz)}<button class="btn sm" data-say="${esc(w.hz)}" data-rate="0.5">🐢 медленно</button>${SR ? '<button class="btn sm" id="mic">🎤 Произношение</button>' : ''}</div>
+        <div class="row center">${playBtn(w.hz)}${slowBtn(w.hz)}${SR ? `<button type="button" class="btn sm soft" id="mic">${ico('mic')} Произношение</button>` : ''}</div>
         <div id="recres" class="rec-result"></div>
-        ${ex ? `<div class="example"><div class="small muted">Пример</div><div class="row" style="gap:10px;flex-wrap:nowrap"><div style="flex:1"><div class="hz" style="font-size:20px">${esc(ex[0])}</div><div class="py small">${colorPinyin(ex[1])}</div><div class="small">${esc(ex[2])}</div></div>${playBtn(ex[0])}</div></div>` : ''}
+        ${ex ? `<div class="example reveal-in"><div class="ex-lbl">Пример</div><div class="row" style="gap:12px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><div class="hz">${esc(ex[0])}</div><div class="py small">${colorPinyin(ex[1])}</div><div class="small muted">${esc(ex[2])}</div></div>${playBtn(ex[0])}</div></div>` : ''}
       ` : `
         <input class="search answer-input" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ansPlaceholder()}">
-        <div id="fb" class="rec-result bad">${tries ? '❌ Неверно, попробуйте ещё раз' : ''}</div>
-        <div class="row" style="justify-content:center"><button class="btn primary" id="check">Проверить</button><button class="btn" id="giveup">Не помню</button></div>`}
+        <div id="fb" class="rec-result bad">${tries ? 'Неверно, попробуйте ещё раз' : ''}</div>
+        <div class="check-row"><button type="button" class="btn primary" id="check">Проверить</button><button type="button" class="btn soft" id="giveup">Не помню</button></div>`}
     </div>
-    ${!done ? '' : '<div class="actions">'}${!done ? '' : st !== 'right' ? `<button class="btn primary big" data-tg="0">Дальше → <small style="font-weight:400">(повторю через пару карточек)</small></button>`
-      : tries ? `<button class="btn primary big" data-tg="1">Дальше → <small style="font-weight:400">(следующий раз через ${nextIvLabel(w.id, 1)})</small></button>`
-      : `<div class="grades" style="grid-template-columns:1fr 1fr"><button class="good" data-tg="2">Хорошо<small>через ${nextIvLabel(w.id, 2)} · Enter</small></button><button data-tg="3">Легко<small>через ${nextIvLabel(w.id, 3)}</small></button></div>`}${done ? '</div>' : ''}`;
+    ${!done ? '' : `<div class="actions">${st !== 'right' ? `<button type="button" class="btn primary big" data-tg="0">Дальше ${ico('arrowR')} <small style="font-weight:400;opacity:.88">(повторю через пару карточек)</small></button>`
+      : tries ? `<button type="button" class="btn primary big" data-tg="1">Дальше ${ico('arrowR')} <small style="font-weight:400;opacity:.88">(через ${nextIvLabel(w.id, 1)})</small></button>`
+      : `<div class="grades two"><button type="button" class="good" data-tg="2">Хорошо<small>через ${nextIvLabel(w.id, 2)} · Enter</small></button><button type="button" class="easy" data-tg="3">Легко<small>через ${nextIvLabel(w.id, 3)}</small></button></div>`}</div>`}`;
   if (!done) {
     const inp = document.getElementById('ans'); inp.focus();
     const check = () => {
@@ -469,17 +751,24 @@ document.addEventListener('keydown', (e) => {
 });
 
 function micCheck(target, out, btn, onScore) {
-  out.className = 'rec-result'; out.textContent = '🎙 Говорите...';
-  if (btn) btn.disabled = true;
+  stopSpeech();
+  out.className = 'rec-result muted';
+  out.innerHTML = `${ico('mic')} Говорите…`;
+  if (btn) { btn.disabled = true; btn.classList.add('recording'); }
   listen((alts) => {
-    if (btn) btn.disabled = false;
+    if (btn) { btn.disabled = false; btn.classList.remove('recording'); }
     const best = alts.map((a) => ({ a, s: similarity(target, a) })).sort((x, y) => y.s - x.s)[0];
     const pct = Math.round(best.s * 100);
     out.className = 'rec-result ' + (pct >= 80 ? 'ok' : 'bad');
     const d = charDiff(best.a, target);
-    out.innerHTML = `${pct >= 80 ? '✅ Отлично!' : pct >= 50 ? '🟡 Почти' : '❌ Не похоже'} (${pct}%)<div>Распознано: <span class="hz diff">${d.a || '—'}</span></div>${d.miss ? `<div>Образец: <span class="hz diff">${d.t}</span> <span class="small">— подчёркнуто то, что не получилось</span></div>` : ''}`;
+    const label = pct >= 80 ? `${ico('checkCircle')} Отлично!` : pct >= 50 ? 'Почти точно' : `${ico('xCircle')} Не похоже`;
+    out.innerHTML = `<b>${label} (${pct}%)</b><div>Распознано: <span class="hz diff">${d.a || '—'}</span></div>${d.miss ? `<div>Образец: <span class="hz diff">${d.t}</span> <span class="small muted">— подчёркнуто то, что не получилось</span></div>` : ''}`;
     if (onScore) onScore(pct);
-  }, (err) => { if (btn) btn.disabled = false; out.className = 'rec-result bad'; out.textContent = err; });
+  }, (err) => {
+    if (btn) { btn.disabled = false; btn.classList.remove('recording'); }
+    out.className = 'rec-result bad';
+    out.textContent = err;
+  });
 }
 
 /* ---------- Примеры предложений ---------- */
@@ -513,33 +802,31 @@ function checkAnswer(input, w) {
   return plain(inp) === plain(w.py).replace(/[\s'’.,!?。，！？…—-]/g, '');
 }
 function nHz(n) { return n % 10 === 1 && n % 100 !== 11 ? 'иероглиф' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'иероглифа' : 'иероглифов'; }
-// Сообщение об ошибке с подсветкой: что именно не так в ответе (HTML).
 function wrongMsg(input, w) {
   const hasHz = /[一-鿿]/.test(input);
-  if (S.settings.hanziOnly && !hasHz) return '⌨️ Нужны иероглифы: наберите пиньинь на китайской клавиатуре и выберите нужный иероглиф';
-  if (!w) return '❌ Неверно, попробуйте ещё раз';
+  if (S.settings.hanziOnly && !hasHz) return `${ico('keyboard')} Нужны иероглифы: наберите пиньинь на китайской клавиатуре и выберите нужный иероглиф`;
+  if (!w) return `${ico('xCircle')} Неверно, попробуйте ещё раз`;
   if (hasHz) {
     const d = charDiff(input, w.hz);
     const len = [...normHz(w.hz)].length;
     const notes = [];
     if (d.extra) notes.push(d.extra === [...normHz(input)].length ? 'ни один иероглиф не подходит' : 'красным — неверные или лишние');
     if (d.miss) notes.push(`не хватает ${d.miss} ${nHz(d.miss)}`);
-    return `❌ Ваш ответ: <span class="hz diff">${d.a}</span><div class="small">${notes.join(', ')} · в слове ${len} ${nHz(len)}. Попробуйте ещё раз.</div>`;
+    return `${ico('xCircle')} Ваш ответ: <span class="hz diff">${d.a}</span><div class="small muted">${notes.join(', ')} · в слове ${len} ${nHz(len)}. Попробуйте ещё раз.</div>`;
   }
   const d = pinyinDiff(input, w.py);
-  return `❌ Ваш ответ: <span class="diff">${d.html}</span><div class="small">${d.bad ? 'красным — неверные слоги' : ''}${d.bad && d.miss ? ', ' : ''}${d.miss ? `не хватает слогов: ${d.miss}` : ''}. Попробуйте ещё раз.</div>`;
+  return `${ico('xCircle')} Ваш ответ: <span class="diff">${d.html}</span><div class="small muted">${d.bad ? 'красным — неверные слоги' : ''}${d.bad && d.miss ? ', ' : ''}${d.miss ? `не хватает слогов: ${d.miss}` : ''}. Попробуйте ещё раз.</div>`;
 }
-// Блок «Вы написали → правильно» после показа ответа.
 function answerDiff(input, w) {
   if (!input) return '';
   if (/[一-鿿]/.test(input)) {
     const d = charDiff(input, w.hz);
-    return `<div class="diff-box small">Вы написали: <span class="hz diff">${d.a}</span> → правильно: <span class="hz diff">${d.t}</span></div>`;
+    return `<div class="diff-box">Вы написали: <span class="hz diff">${d.a}</span> → правильно: <span class="hz diff">${d.t}</span></div>`;
   }
-  return `<div class="diff-box small">Вы написали: <span class="diff">${pinyinDiff(input, w.py).html}</span></div>`;
+  return `<div class="diff-box">Вы написали: <span class="diff">${pinyinDiff(input, w.py).html}</span></div>`;
 }
 function ansPlaceholder() { return S.settings.hanziOnly ? 'Введите иероглифы' : 'Иероглифы или пиньинь'; }
-function ansHint() { return S.settings.hanziOnly ? '⌨️ Китайская клавиатура: наберите пиньинь и выберите иероглиф' : 'Тоны можно не ставить. ü пишется как v или u.'; }
+function ansHint() { return S.settings.hanziOnly ? `${ico('keyboard')} Китайская клавиатура: наберите пиньинь и выберите иероглиф` : 'Тоны можно не ставить. ü пишется как v или u.'; }
 function dayLabel(key) {
   if (key === todayKey()) return 'Сегодня';
   const y = new Date(); y.setDate(y.getDate() - 1);
@@ -562,7 +849,7 @@ function reviewSets() {
     sets['all:' + k] = { name: `${DECKS[k].name}: все слова`, words: DECKS[k].words };
   });
   SITUATIONS.forEach((s) => {
-    sets['sit:' + s.id] = { name: `${s.icon} ${s.title}`, words: DECKS.phr.words.filter((w) => w.sit === s.title) };
+    sets['sit:' + s.id] = { name: s.title, sitId: s.id, words: DECKS.phr.words.filter((w) => w.sit === s.title) };
   });
   if (typeof course === 'function') course().forEach((L) => {
     sets['lesson:' + L.key] = { name: `${lessonName(L)} · ${L.zh}`, words: L.ids.map((id) => WORD_BY_ID[id]), L };
@@ -577,23 +864,29 @@ function reviewSets() {
 let rv = null; // текущая тренировка
 function chip(key, set) {
   const n = set.words.length;
-  return `<button class="chip" data-set="${esc(key)}" ${n ? '' : 'disabled'}>${esc(set.name)} <b>${n}</b></button>`;
+  const sm = set.sitId && SIT_META[set.sitId] ? ico(SIT_META[set.sitId].ic) + ' ' : '';
+  return `<button type="button" class="chip" data-set="${esc(key)}" ${n ? '' : 'disabled'}>${sm}${esc(set.name)} <b>${n}</b></button>`;
 }
 function renderReview(arg) {
   if (arg === 'go' && rv) return drawReviewCard();
   const sets = reviewSets();
-  const size = S.settings.reviewSize || 20;
+  const size = S.settings.reviewSize ?? 20;
   const dayKeys = Object.keys(sets).filter((k) => k.startsWith('new:') || k.startsWith('seen:')).slice(0, 28);
+  const inputDesc = S.settings.hanziOnly
+    ? 'иероглифами на китайской клавиатуре (пиньинь можно включить в <a href="#/settings">настройках</a>)'
+    : 'иероглифами или пиньинем (<b>nihao</b>, <b>ni3hao3</b>)';
   app.innerHTML = `<h1>Повтор</h1>
-    <p class="muted">Свободная тренировка: появляется слово по-русски, вы вводите его по-китайски — иероглифами или пиньинем (<b>nihao</b>, <b>ni3hao3</b>). После верного ответа — озвучка и пример. Ошибки попадают в «Ошибки в повторе», а начатые слова, которые вы не вспомнили, — ещё и в ближайшее основное повторение.</p>
-    <div class="row" style="margin-bottom:8px"><span class="small">Слов за раз:</span>
-      <div class="seg" id="rsize">${[10, 20, 50, 0].map((n) => `<button data-n="${n}" class="${size === n ? 'on' : ''}">${n || 'все'}</button>`).join('')}</div></div>
+    <p class="lead">Свободная тренировка: появляется слово по-русски, вы вводите его по-китайски — ${inputDesc}. Ошибки попадают в «Ошибки в повторе», а начатые слова — в ближайшее основное повторение.</p>
+    <div class="row" style="margin-bottom:6px">
+      <span class="small muted" style="font-weight:600">Слов за раз:</span>
+      <div class="seg" id="rsize">${[10, 20, 50, 0].map((n) => `<button type="button" data-n="${n}" class="${size === n ? 'on' : ''}">${n || 'Все'}</button>`).join('')}</div>
+    </div>
     <h2>Особые</h2>
     <div class="chips">${['mistakes', 'hard', 'week', 'started'].map((k) => chip(k, sets[k])).join('')}</div>
     <h2>По урокам</h2>
-    ${lessonReviewBox(sets)}
+    <div class="card">${lessonReviewBox(sets)}</div>
     <h2>По дням</h2>
-    ${dayKeys.length ? `<div class="chips">${dayKeys.map((k) => chip(k, sets[k])).join('')}</div>` : '<p class="muted small">Здесь появятся дни занятий, как только вы пройдёте первые карточки во вкладке «Учить».</p>'}
+    ${dayKeys.length ? `<div class="chips">${dayKeys.map((k) => chip(k, sets[k])).join('')}</div>` : '<p class="muted small">Здесь появятся дни занятий, как только вы пройдёте первые уроки или карточки во вкладке «Карточки».</p>'}
     <h2>По уровням</h2>
     <div class="chips">${[...HSK_DECKS, 'life'].flatMap((k) => [chip('started:' + k, sets['started:' + k]), chip('all:' + k, sets['all:' + k])]).join('')}</div>
     <h2>По ситуациям (фразы)</h2>
@@ -607,7 +900,6 @@ function renderReview(arg) {
     lgo.onclick = () => startReview(sets[lsel.value]);
   }
 }
-// Повтор слов конкретного урока: сначала пройденные/начатые уроки, остальные — ниже в списке.
 function lessonReviewBox(sets) {
   if (typeof course !== 'function') return '';
   const c = course();
@@ -617,14 +909,14 @@ function lessonReviewBox(sets) {
   const cur = sets[saved] ? saved : 'lesson:' + (recent[0] || nextLesson()).key;
   const opt = (L) => `<option value="lesson:${L.key}" ${'lesson:' + L.key === cur ? 'selected' : ''}>${lessonState(L) ? '✓' : L.ids.some((id) => S.cards[id]) ? '◐' : '○'} ${esc(lessonName(L))} · ${esc(L.zh)}</option>`;
   const groups = [1, 2, 3, 4].map((lv) => `<optgroup label="HSK ${lv}">${c.filter((L) => L.lvl === lv).map(opt).join('')}</optgroup>`).join('');
-  return `${recent.length ? `<div class="chips">${recent.map((L) => chip('lesson:' + L.key, { name: `HSK${L.lvl} · ${L.num}${L.part ? '.' + L.part : ''} ${L.zh}`, words: sets['lesson:' + L.key].words })).join('')}</div>` : ''}
-    <div class="row lesson-pick"><select id="lsel" aria-label="Урок">${groups}</select><button class="btn primary" id="lgo">Повторить слова урока</button></div>
-    <p class="muted small" style="margin-top:4px">✓ пройден · ◐ слова уже в карточках · ○ ещё не начат</p>`;
+  return `${recent.length ? `<div class="chips" style="margin-bottom:10px">${recent.map((L) => chip('lesson:' + L.key, { name: `HSK${L.lvl} · ${L.num}${L.part ? '.' + L.part : ''} ${L.zh}`, words: sets['lesson:' + L.key].words })).join('')}</div>` : ''}
+    <div class="row lesson-pick" style="margin-top:0"><select id="lsel" aria-label="Урок">${groups}</select><button type="button" class="btn primary" id="lgo">Повторить слова</button></div>
+    <p class="muted small" style="margin:8px 0 0">✓ пройден · ◐ слова уже в карточках · ○ ещё не начат</p>`;
 }
 function startReview(set) {
-  const size = S.settings.reviewSize || 20;
+  const size = S.settings.reviewSize ?? 20;
   let words = shuffle([...set.words]);
-  if (size) words = words.slice(0, size);
+  if (size > 0) words = words.slice(0, size);
   rv = { name: set.name, queue: words.map((w) => w.id), total: words.length, right: 0, wrong: [], state: 'ask', tries: 0, retried: {}, said: {} };
   location.hash = '#/review/go';
 }
@@ -633,15 +925,18 @@ function drawReviewCard() {
     const wrongWords = rv.wrong.map((id) => WORD_BY_ID[id]);
     const saidIds = Object.keys(rv.said || {});
     const weakSaid = saidIds.filter((id) => rv.said[id] < 80);
-    app.innerHTML = `<div class="card empty"><div class="big-emoji">${rv.wrong.length ? '💪' : '🎉'}</div>
+    app.innerHTML = `<div class="card empty">
+      <div class="empty-badge ${rv.wrong.length ? 'accent' : ''}">${ico(rv.wrong.length ? 'spark' : 'trophy')}</div>
       <h2>${esc(rv.name)}: готово</h2>
-      <p>С первой попытки: <b>${rv.right}</b> из ${rv.total}</p>
+      <p>С первой попытки: <b class="tnum">${rv.right}</b> из <span class="tnum">${rv.total}</span></p>
       ${wrongWords.length ? `<p class="muted small">Было трудно: ${wrongWords.map((w) => `<span class="hz">${esc(w.hz)}</span>`).join(', ')}</p>` : ''}
-      ${saidIds.length ? `<p>Произношение: <b>${Math.round(saidIds.reduce((a, id) => a + rv.said[id], 0) / saidIds.length)}%</b> <span class="muted small">(проверено слов: ${saidIds.length})</span></p>` : ''}
+      ${saidIds.length ? `<p>Произношение: <b class="tnum">${Math.round(saidIds.reduce((a, id) => a + rv.said[id], 0) / saidIds.length)}%</b> <span class="muted small">(проверено слов: ${saidIds.length})</span></p>` : ''}
       ${weakSaid.length ? `<p class="muted small">Потренируйте вслух: ${weakSaid.map((id) => `<span class="hz">${esc(WORD_BY_ID[id].hz)}</span> ${rv.said[id]}%`).join(', ')}</p>` : ''}
-      <div class="row" style="justify-content:center">
-        ${wrongWords.length ? '<button class="btn primary" id="again">Повторить ошибки</button>' : ''}
-        <a class="btn" href="#/review">К списку</a></div></div>`;
+      <div class="row center" style="margin-top:10px">
+        ${wrongWords.length ? `<button type="button" class="btn primary" id="again">${ico('repeat')} Повторить ошибки</button>` : ''}
+        <a class="btn soft" href="#/review">К списку</a>
+      </div>
+    </div>`;
     const a = document.getElementById('again');
     if (a) a.onclick = () => { startReview({ name: 'Ошибки', words: wrongWords }); router(); };
     return;
@@ -651,30 +946,30 @@ function drawReviewCard() {
   const done = rv.state !== 'ask';
   const ex = done ? exampleFor(w) : null;
   app.innerHTML = `
-    <div class="row" style="justify-content:space-between;margin-bottom:8px"><b class="small">${esc(rv.name)}</b><span class="muted small">${rv.queue.length} осталось</span></div>
+    <div class="row between" style="margin-bottom:8px"><b class="small">${esc(rv.name)}</b><span class="muted small tnum">${rv.queue.length} осталось</span></div>
     <div class="progress"><div style="width:${pct}%"></div></div>
     <div class="card flash">
+      <span class="deck-tag">${DECKS[w.deck].name}${w.sit ? ' · ' + esc(w.sit) : ''}</span>
       <div class="prompt">${esc(w.ru)}</div>
-      <div class="hint">${DECKS[w.deck].name}${w.sit ? ' · ' + esc(w.sit) : ''}</div>
       ${done ? `
-        <div class="answer ${rv.state === 'right' ? 'ok' : 'bad'}">${rv.state === 'right' ? '✅ Верно!' : '📖 Правильный ответ:'}</div>
-        <div class="hz ${w.deck === 'phr' ? 'phrase' : ''}">${esc(w.hz)}</div>
-        <div class="py">${colorPinyin(w.py)}</div>
+        <div class="answer reveal-in ${rv.state === 'right' ? 'ok' : 'bad'}">${rv.state === 'right' ? `${ico('check')} Верно!` : `${ico('book')} Правильный ответ`}</div>
+        <div class="reveal-in">${hanziDisplay(w.hz, { phrase: w.deck === 'phr' })}</div>
+        <div class="py reveal-in">${colorPinyin(w.py)}</div>
         ${rv.lastInput ? answerDiff(rv.lastInput, w) : ''}
-        <div class="row" style="justify-content:center">${playBtn(w.hz)}<button class="btn sm" data-say="${esc(w.hz)}" data-rate="0.5">🐢 медленно</button></div>
-        ${SR ? `<button class="btn big ${rv.said[w.id] != null ? '' : 'primary'}" id="mic" style="margin-top:10px">🎤 ${rv.said[w.id] != null ? 'Сказать ещё раз' : 'Скажите вслух — проверю произношение'}</button><div id="recres" class="rec-result" style="text-align:center"></div>` : ''}
-        ${ex ? `<div class="example"><div class="small muted">Пример</div>
-          <div class="row" style="gap:10px;justify-content:center;flex-wrap:nowrap"><div style="text-align:left"><div class="hz" style="font-size:22px">${esc(ex[0])}</div><div class="py small">${colorPinyin(ex[1])}</div><div class="small">${esc(ex[2])}</div></div>${playBtn(ex[0])}</div></div>` : ''}
+        <div class="row center">${playBtn(w.hz)}${slowBtn(w.hz)}</div>
+        ${SR ? `<button type="button" class="btn big ${rv.said[w.id] != null ? 'soft' : 'primary'}" id="mic" style="margin-top:6px;max-width:420px">${ico('mic')} ${rv.said[w.id] != null ? 'Сказать ещё раз' : 'Скажите вслух — проверю'}</button><div id="recres" class="rec-result"></div>` : ''}
+        ${ex ? `<div class="example reveal-in"><div class="ex-lbl">Пример</div>
+          <div class="row" style="gap:12px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><div class="hz">${esc(ex[0])}</div><div class="py small">${colorPinyin(ex[1])}</div><div class="small muted">${esc(ex[2])}</div></div>${playBtn(ex[0])}</div></div>` : ''}
       ` : `
         <input class="search answer-input" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ansPlaceholder()}">
-        <div id="fb" class="rec-result">${rv.tries ? '❌ Неверно, попробуйте ещё раз' : ''}</div>
-        <div class="row" style="justify-content:center">
-          <button class="btn primary" id="check">Проверить</button>
-          <button class="btn" id="giveup">Не помню</button>
+        <div id="fb" class="rec-result">${rv.tries ? 'Неверно, попробуйте ещё раз' : ''}</div>
+        <div class="check-row">
+          <button type="button" class="btn primary" id="check">Проверить</button>
+          <button type="button" class="btn soft" id="giveup">Не помню</button>
         </div>
         <p class="hint">${ansHint()}</p>`}
     </div>
-    ${done ? '<div class="actions"><button class="btn primary big" id="next">Дальше →</button></div>' : ''}`;
+    ${done ? `<div class="actions"><button type="button" class="btn primary big" id="next">Дальше ${ico('arrowR')}</button></div>` : ''}`;
   if (!done) {
     const inp = document.getElementById('ans');
     inp.focus();
@@ -693,7 +988,10 @@ function drawReviewCard() {
     nx.focus();
     const mic = document.getElementById('mic');
     if (mic) mic.onclick = () => micCheck(w.hz, document.getElementById('recres'), mic, (p) => {
-      rv.said[w.id] = Math.max(rv.said[w.id] || 0, p); mic.classList.remove('primary'); mic.textContent = '🎤 Сказать ещё раз'; nx.focus();
+      rv.said[w.id] = Math.max(rv.said[w.id] || 0, p);
+      mic.classList.remove('primary'); mic.classList.add('soft');
+      mic.innerHTML = `${ico('mic')} Сказать ещё раз`;
+      nx.focus();
     });
   }
 }
@@ -724,58 +1022,67 @@ function renderPhrases(id) {
   const sit = SITUATIONS.find((s) => s.id === id);
   if (!sit) {
     app.innerHTML = `<h1>Фразы для жизни</h1>
-      <p class="muted">Выберите ситуацию. Фразы с пометкой «услышите» говорят вам — их важно понимать на слух.</p>
-      <div class="sit-grid">${SITUATIONS.map((s) => `<a class="sit" href="#/phrases/${s.id}"><span class="ic">${s.icon}</span><b>${s.title}</b><small>${s.phrases.length} фраз</small></a>`).join('')}</div>`;
+      <p class="lead">Выберите ситуацию. Фразы с пометкой «услышите» говорят вам — их важно понимать на слух.</p>
+      <div class="sit-grid">${SITUATIONS.map((s) => `<a class="sit" href="#/phrases/${s.id}">
+        ${sitBadge(s.id)}
+        <b>${esc(s.title)}</b>
+        <small class="tnum">${s.phrases.length} фраз</small>
+      </a>`).join('')}</div>`;
     return;
   }
   const cls = (phraseView.hidePy ? 'hide-py ' : '') + (phraseView.hideRu ? 'hide-ru' : '');
+  const playIdle = `${ico('play', 'fill')} Прослушать все`;
   app.innerHTML = `
-    <p><a href="#/phrases">← Все ситуации</a></p>
-    <h1>${sit.icon} ${sit.title}</h1>
-    <div class="row" style="margin-bottom:12px">
-      <button class="btn sm" id="playall">▶️ Прослушать все</button>
-      <label class="check small"><input type="checkbox" id="hpy" ${phraseView.hidePy ? 'checked' : ''}> скрыть пиньинь</label>
-      <label class="check small"><input type="checkbox" id="hru" ${phraseView.hideRu ? 'checked' : ''}> скрыть перевод</label>
+    <a class="back-link" href="#/phrases">${ico('arrowL')} Все ситуации</a>
+    <div class="row" style="gap:14px;margin-bottom:16px">
+      ${sitBadge(sit.id, 'lg')}
+      <div>
+        <h1 style="margin:0">${esc(sit.title)}</h1>
+        <div class="muted small tnum">${sit.phrases.length} фраз</div>
+      </div>
     </div>
-    <div class="card ${cls}" id="plist">
+    <div class="row" style="gap:12px;margin-bottom:14px">
+      <button type="button" class="btn sm primary" id="playall">${playIdle}</button>
+      <label class="check compact"><input type="checkbox" id="hpy" ${phraseView.hidePy ? 'checked' : ''}> скрыть пиньинь</label>
+      <label class="check compact"><input type="checkbox" id="hru" ${phraseView.hideRu ? 'checked' : ''}> скрыть перевод</label>
+    </div>
+    <div class="card flush ${cls}" id="plist">
       ${sit.phrases.map((p, i) => `
         <div class="phrase">
           <div class="body">
             <div class="hz">${esc(p[0])}${p[3] ? '<span class="hear-tag">услышите</span>' : ''}</div>
-            <div class="py py-toggle reveal-on-tap">${colorPinyin(p[1])}</div>
-            <div class="ru ru-toggle reveal-on-tap">${esc(p[2])}</div>
+            <div><span class="py py-toggle reveal-on-tap">${colorPinyin(p[1])}</span></div>
+            <div><span class="ru ru-toggle reveal-on-tap">${esc(p[2])}</span></div>
             <div class="rec-result" id="rr${i}"></div>
           </div>
           <div class="tools">
             ${playBtn(p[0])}
-            <button class="play" data-say="${esc(p[0])}" data-rate="0.5" aria-label="Медленно">🐢</button>
-            ${SR && !p[3] ? `<button class="play" data-mic="${i}" aria-label="Проверить произношение">🎤</button>` : ''}
+            ${slowRoundBtn(p[0])}
+            ${SR && !p[3] ? `<button type="button" class="play" data-mic="${i}" aria-label="Проверить произношение" title="Проверить произношение">${ico('mic')}</button>` : ''}
           </div>
         </div>`).join('')}
     </div>
-    <p class="muted small">🔊 — обычная скорость, 🐢 — медленно, 🎤 — скажите фразу, сайт проверит, понял ли он вас. Скрыв перевод, тренируйтесь понимать на слух; нажмите на скрытую строку, чтобы подсмотреть.</p>
+    <p class="muted small">Нажмите на размытую строку, чтобы подсмотреть пиньинь или перевод. Иконка часов включает замедленную озвучку (0.5×).</p>
   `;
   document.getElementById('hpy').onchange = (e) => { phraseView.hidePy = e.target.checked; renderPhrases(id); };
   document.getElementById('hru').onchange = (e) => { phraseView.hideRu = e.target.checked; renderPhrases(id); };
-  app.querySelectorAll('.reveal-on-tap').forEach((el) => { el.onclick = () => { el.style.visibility = 'visible'; }; });
+  app.querySelectorAll('.reveal-on-tap').forEach((el) => { el.onclick = () => { el.classList.toggle('revealed'); }; });
   app.querySelectorAll('[data-mic]').forEach((b) => { b.onclick = () => micCheck(sit.phrases[+b.dataset.mic][0], document.getElementById('rr' + b.dataset.mic), b); });
-  document.getElementById('playall').onclick = () => playAll(sit.phrases.map((p) => p[0]));
-}
-function playAll(list) {
-  if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const v = voices.find((x) => x.name === S.settings.voice) || voices[0];
-  list.forEach((t) => {
-    const u = new SpeechSynthesisUtterance(t.replace(/…/g, ''));
-    u.lang = 'zh-CN'; u.rate = S.settings.rate; if (v) u.voice = v;
-    speechSynthesis.speak(u);
-  });
+  const pa = document.getElementById('playall');
+  pa.onclick = () => speakSequence(sit.phrases.map((p) => p[0]), '#plist .phrase', pa, playIdle);
 }
 
-/* ---------- Тоны ---------- */
-const TONE_PATH = { 1: 'M4 8 L36 8', 2: 'M4 24 L36 6', 3: 'M4 18 L16 30 L36 10', 4: 'M4 6 L36 32', 5: 'M16 20 L22 20' };
+/* ---------- Тоны (с 5-уровневой шкалой высоты Чао) ---------- */
+const TONE_CURVE = {
+  1: '<path d="M7 9.5 H33" stroke="currentColor" stroke-width="3.6" fill="none" stroke-linecap="round"/><circle cx="7" cy="9.5" r="2.2" fill="currentColor"/>',
+  2: '<path d="M7 24 Q20 21 33 9" stroke="currentColor" stroke-width="3.6" fill="none" stroke-linecap="round"/><circle cx="7" cy="24" r="2.2" fill="currentColor"/>',
+  3: '<path d="M7 22 Q15 34 21 30.5 T33 14.5" stroke="currentColor" stroke-width="3.6" fill="none" stroke-linecap="round"/><circle cx="7" cy="22" r="2.2" fill="currentColor"/>',
+  4: '<path d="M7 9 Q20 15 33 31.5" stroke="currentColor" stroke-width="3.6" fill="none" stroke-linecap="round"/><circle cx="7" cy="9" r="2.2" fill="currentColor"/>',
+  5: '<circle cx="20" cy="21" r="4" fill="currentColor" opacity="0.88"/>',
+};
 function toneSvg(n, size = 40) {
-  return `<svg class="tone-svg t${n}" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true"><path d="${TONE_PATH[n]}" stroke="currentColor" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const staff = '<line class="staff" x1="4" y1="9.5" x2="36" y2="9.5"/><line class="staff" x1="4" y1="17" x2="36" y2="17"/><line class="staff" x1="4" y1="24.5" x2="36" y2="24.5"/><line class="staff" x1="4" y1="32" x2="36" y2="32"/>';
+  return `<svg class="tone-svg t${n}" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${staff}${TONE_CURVE[n] || ''}</svg>`;
 }
 const TONE_POOL = ALL_WORDS.filter((w) => w.deck !== 'phr' && [...w.hz].length <= 2 && [...w.hz].length === tonesOf(w.py).length && !/儿$/.test(w.hz));
 let toneQ = null;
@@ -801,42 +1108,45 @@ function renderTones() {
   const lbl = (s) => s.split('-').map((n) => `<span class="t${n}">${n === '5' ? '0' : n}</span>`).join(' ');
   app.innerHTML = `
     <h1>Тренажёр тонов</h1>
-    <div class="row" style="margin-bottom:12px">
-      <div class="seg"><button data-len="1" class="${q.len === 1 ? 'on' : ''}">1 слог</button><button data-len="2" class="${q.len === 2 ? 'on' : ''}">2 слога</button></div>
-      <span class="muted small">Верно: ${T.right}/${T.total} · рекорд серии: ${T.best}</span>
+    <div class="row between" style="margin-bottom:14px">
+      <div class="seg"><button type="button" data-len="1" class="${q.len === 1 ? 'on' : ''}">1 слог</button><button type="button" data-len="2" class="${q.len === 2 ? 'on' : ''}">2 слога</button></div>
+      <span class="pill tnum">Верно: ${T.right}/${T.total} · рекорд ${T.best}</span>
     </div>
-    <div class="card" style="text-align:center">
-      <p class="muted small" style="margin-top:0">Послушайте слово и выберите тоны (0 — нейтральный)</p>
-      <div class="row" style="justify-content:center;margin-bottom:16px">${playBtn(q.w.hz, 'big')}<button class="btn sm" data-say="${esc(q.w.hz)}" data-rate="0.5">🐢 медленно</button></div>
+    <div class="card flash" style="min-height:auto;padding-top:26px">
+      <div class="muted small">Послушайте слово и выберите контур тонов (0 — нейтральный)</div>
+      <div class="row center" style="margin:6px 0 8px">${playBtn(q.w.hz, 'big')}${slowBtn(q.w.hz)}</div>
       <div class="tones-opts">
         ${q.opts.map((o) => {
           let c = '';
           if (q.chosen) { if (o === q.right) c = 'right'; else if (o === q.chosen) c = 'wrong'; }
-          return `<button data-opt="${o}" class="${c}" ${q.chosen ? 'disabled' : ''}>${lbl(o)} <span style="vertical-align:middle">${o.split('-').map((n) => toneSvg(+n, 26)).join('')}</span></button>`;
+          return `<button type="button" data-opt="${o}" class="${c}" ${q.chosen ? 'disabled' : ''}><span>${lbl(o)}</span><span>${o.split('-').map((n) => toneSvg(+n, 30)).join('')}</span></button>`;
         }).join('')}
       </div>
       ${q.chosen ? `
-        <div style="margin-top:16px">
-          <div class="hz" style="font-size:40px">${esc(q.w.hz)}</div>
-          <div class="py" style="font-size:20px">${colorPinyin(q.w.py)}</div>
-          <div>${esc(q.w.ru)}</div>
-          <button class="btn primary big" id="nextTone" style="margin-top:12px">Дальше →</button>
+        <div class="reveal-in" style="margin-top:10px;width:100%">
+          ${hanziDisplay(q.w.hz, { sm: true })}
+          <div class="py" style="font-size:20px;margin-top:4px">${colorPinyin(q.w.py)}</div>
+          <div style="margin-top:2px;font-weight:560">${esc(q.w.ru)}</div>
+          <button type="button" class="btn primary big" id="nextTone" style="margin-top:14px">Дальше ${ico('arrowR')}</button>
         </div>` : ''}
     </div>
     <h2>Шпаргалка по тонам</h2>
     ${TONE_INFO.map((t) => `
       <div class="card tone-row">
-        ${toneSvg(t.n)}
-        <div style="flex:1"><h3 class="t${t.n}">${t.name}</h3><div class="small muted">${t.desc}</div>
-        <div class="small"><span class="hz">${t.ex[0]}</span> ${t.ex[1]} — ${t.ex[2]}</div></div>
+        <div class="tone-badge">${toneSvg(t.n, 42)}</div>
+        <div style="flex:1;min-width:0">
+          <h3 class="t${t.n}">${t.name}</h3>
+          <div class="small muted">${t.desc}</div>
+          <div class="small" style="margin-top:4px"><span class="hz" style="font-size:18px">${t.ex[0]}</span> <b class="t${t.n}">${t.ex[1]}</b> — ${t.ex[2]}</div>
+        </div>
         ${playBtn(t.ex[0])}
       </div>`).join('')}
     <div class="card small">
-      <h3>Изменения тонов в речи</h3>
-      <ul style="margin:0;padding-left:20px">
-        <li><b>3 + 3 → 2 + 3:</b> 你好 читается <span class="t2">ní</span> <span class="t3">hǎo</span>. ${playBtn('你好')}</li>
-        <li><b>不 перед 4-м тоном → bú:</b> 不是 <span class="t2">bú</span> <span class="t4">shì</span>. ${playBtn('不是')}</li>
-        <li><b>一:</b> перед 4-м тоном → yí (一个 yí ge), перед остальными → yì (一起 yìqǐ), в счёте — yī. ${playBtn('一个')}</li>
+      <h3>Изменения тонов в речи (сандхи)</h3>
+      <ul class="sandhi-list">
+        <li><span><b>3 + 3 → 2 + 3:</b> <span class="hz">你好</span> читается <b class="t2">ní</b> <b class="t3">hǎo</b></span>${playBtn('你好', 'sm')}</li>
+        <li><span><b>不 перед 4-м тоном → bú:</b> <span class="hz">不是</span> — <b class="t2">bú</b> <b class="t4">shì</b></span>${playBtn('不是', 'sm')}</li>
+        <li><span><b>一:</b> перед 4-м → <b class="t2">yí</b> (<span class="hz">一个</span>), перед остальными → <b class="t4">yì</b> (<span class="hz">一起</span>), в счёте — <b class="t1">yī</b></span>${playBtn('一个', 'sm')}</li>
       </ul>
     </div>
   `;
@@ -854,106 +1164,179 @@ function renderTones() {
 }
 
 /* ---------- Грамматика ---------- */
+let gramFilter = 'all';
 function renderGrammar() {
   const groups = [[2, 'HSK 1–2: основа'], [3, 'HSK 3'], [4, 'HSK 4']];
-  let n = 0;
+  const visible = gramFilter === 'all' ? groups : groups.filter(([lv]) => String(lv) === gramFilter);
+  let idx = 0;
+  const numbered = ALL_GRAMMAR.map((g, i) => ({ ...g, idx: i + 1 }));
   app.innerHTML = `<h1>Грамматика</h1>
-    <p class="muted">Короткие темы для разговора, от HSK 1 до HSK 4. Каждый пример можно прослушать.</p>
-    ${groups.map(([lv, name]) => `<h2>${name}</h2>` + ALL_GRAMMAR.filter((g) => g.lvl === lv).map((g) => { const i = n++; return `
-      <details class="gram" ${i === 0 ? 'open' : ''}>
-        <summary>${i + 1}. ${g.title}</summary>
+    <p class="lead">Короткие разговорные правила от HSK 1 до HSK 4. Каждый пример можно прослушать.</p>
+    <div class="filter-bar" id="gfilt">
+      <button type="button" class="fpill ${gramFilter === 'all' ? 'on' : ''}" data-gf="all">Все · ${ALL_GRAMMAR.length}</button>
+      ${groups.map(([lv, name]) => {
+        const cnt = ALL_GRAMMAR.filter((g) => g.lvl === lv).length;
+        return `<button type="button" class="fpill ${gramFilter === String(lv) ? 'on' : ''}" data-gf="${lv}">${lv === 2 ? 'HSK 1–2' : name} · ${cnt}</button>`;
+      }).join('')}
+    </div>
+    ${visible.map(([lv, name]) => `<h2>${name}</h2>` + numbered.filter((g) => g.lvl === lv).map((g) => {
+      const open = idx++ === 0;
+      return `<details class="gram" ${open ? 'open' : ''}>
+        <summary><span class="gram-title"><span class="gram-num">${g.idx}</span><span>${g.title}</span></span></summary>
         <div class="inner">
-          <p style="margin-top:0">${g.text}</p>
+          <p style="margin:12px 0 8px;color:var(--text-2)">${g.text}</p>
           ${g.ex.map((e) => `<div class="phrase"><div class="body"><div class="hz">${esc(e[0])}</div><div class="py">${colorPinyin(e[1])}</div><div class="ru">${esc(e[2])}</div></div><div class="tools">${playBtn(e[0])}</div></div>`).join('')}
         </div>
-      </details>`; }).join('')).join('')}`;
+      </details>`;
+    }).join('')).join('')}`;
+  app.querySelectorAll('#gfilt [data-gf]').forEach((b) => { b.onclick = () => { gramFilter = b.dataset.gf; renderGrammar(); }; });
 }
 
 /* ---------- Словарь ---------- */
 let dictQuery = '';
+let dictDeck = 'all';
 function renderDict() {
+  const filters = [['all', 'Все'], ...HSK_DECKS.map((k) => [k, DECKS[k].name]), ['life', 'Жизнь'], ['phr', 'Фразы']];
   app.innerHTML = `<h1>Словарь</h1>
-    <input class="search" id="q" type="search" placeholder="Поиск: 你好, nihao, привет..." value="${esc(dictQuery)}" autocomplete="off">
-    <p class="muted small" id="cnt"></p>
-    <div class="card" id="res" style="padding-top:4px;padding-bottom:4px"></div>`;
+    <div class="search-wrap">
+      <span class="s-ic">${ico('search')}</span>
+      <input class="search" id="q" type="search" placeholder="Поиск: 你好, nihao, привет…" value="${esc(dictQuery)}" autocomplete="off">
+    </div>
+    <div class="filter-bar" id="dfilt">
+      ${filters.map(([k, n]) => `<button type="button" class="fpill ${dictDeck === k ? 'on' : ''}" data-df="${k}">${n}</button>`).join('')}
+    </div>
+    <p class="muted small tnum" id="cnt" style="margin:0 0 10px"></p>
+    <div class="card flush" id="res"></div>`;
   const q = document.getElementById('q');
   q.oninput = () => { dictQuery = q.value; drawDict(); };
+  app.querySelectorAll('#dfilt [data-df]').forEach((b) => {
+    b.onclick = () => {
+      dictDeck = b.dataset.df;
+      app.querySelectorAll('#dfilt .fpill').forEach((x) => x.classList.toggle('on', x === b));
+      drawDict();
+    };
+  });
   drawDict();
   if (window.innerWidth > 700) q.focus();
 }
 function drawDict() {
   const raw = dictQuery.trim().toLowerCase();
   const pq = plain(raw).replace(/[\s']/g, '');
-  const list = !raw ? ALL_WORDS : ALL_WORDS.filter((w) =>
+  const base = dictDeck === 'all' ? ALL_WORDS : DECKS[dictDeck].words;
+  const list = !raw ? base : base.filter((w) =>
     w.hz.includes(raw) || plain(w.py).replace(/[\s'.,!?…-]/g, '').includes(pq) || w.ru.toLowerCase().includes(raw));
   const shown = list.slice(0, 200);
   document.getElementById('cnt').textContent = `Найдено: ${list.length}${list.length > 200 ? ' (показаны первые 200)' : ''}`;
   document.getElementById('res').innerHTML = shown.map((w) => {
     const c = S.cards[w.id];
-    const st = !c ? '' : c.iv >= 21 ? '<span class="dot" style="background:var(--ok)"></span>' : '<span class="dot" style="background:var(--warn)"></span>';
-    return `<div class="word-row"><div class="hz">${esc(w.hz)}</div><div class="meta"><div>${colorPinyin(w.py)}</div><div class="small">${esc(w.ru)}</div><div class="lvl">${st}${DECKS[w.deck].name}</div></div>${playBtn(w.hz)}</div>`;
-  }).join('') || '<p class="muted">Ничего не найдено</p>';
+    const st = !c ? '' : c.iv >= 21
+      ? '<span class="dot strong"></span>выучено · '
+      : '<span class="dot learning"></span>в изучении · ';
+    return `<div class="word-row">
+      <div class="hz">${esc(w.hz)}</div>
+      <div class="meta">
+        <div class="py-line">${colorPinyin(w.py)}</div>
+        <div class="ru-line">${esc(w.ru)}</div>
+        <div class="lvl">${st}${DECKS[w.deck].name}</div>
+      </div>
+      ${playBtn(w.hz)}
+    </div>`;
+  }).join('') || '<p class="muted" style="padding:20px 0;text-align:center">Ничего не найдено</p>';
 }
 
 /* ---------- Настройки ---------- */
 function renderSettings() {
   const st = S.settings;
+  const th = st.theme || 'auto';
   const deckRows = PRACTICAL_DECKS.map((k) => [k, DECKS[k]]).map(([k, d]) => {
     const total = d.words.length, inLearn = d.words.filter((w) => S.cards[w.id]).length;
-    return `<label class="check"><input type="checkbox" data-deck="${k}" ${st.decks[k] ? 'checked' : ''}> ${d.name} <span class="muted small">(${inLearn}/${total} в изучении)</span></label>`;
+    return `<label class="switch-row no-border"><span class="sw-text"><b>${d.name}</b><small class="tnum">${inLearn} из ${total} в изучении</small></span><input type="checkbox" data-deck="${k}" ${st.decks[k] ? 'checked' : ''}></label>`;
   }).join('');
   app.innerHTML = `<h1>Настройки</h1>
     <div class="card">
-      <div class="field"><label class="lbl" for="ml">Учить слова до уровня</label>
+      <div class="field">
+        <label class="lbl">Тема оформления</label>
+        <div class="seg" id="themeSeg">${[['auto', 'Системная'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([k, n]) => `<button type="button" data-th="${k}" class="${th === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="field">
+        <label class="lbl" for="ml">Учить слова до уровня</label>
         <select id="ml">${[1, 2, 3, 4].map((l) => `<option value="${l}" ${st.maxLevel === l ? 'selected' : ''}>HSK ${l}</option>`).join('')}</select>
-        <p class="muted small">Слова всё равно идут по порядку с HSK 1; это просто потолок.</p></div>
-      <div class="field"><label class="lbl">Практичные наборы</label>${deckRows}</div>
-      <div class="field"><label class="lbl" for="np">Дополнительно новых карточек в день (сверх уроков)</label><input type="number" id="np" min="0" max="100" value="${st.newPerDay}"></div>
-      <div class="field"><label class="lbl">Режим карточек</label>
-        <div class="seg" id="mode">${[['type', 'Пишу ответ'], ['mixed', 'Смешанный'], ['read', 'Читаю'], ['listen', 'Слушаю'], ['speak', 'Говорю']].map(([k, n]) => `<button data-m="${k}" class="${st.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-        <p class="muted small">«Пишу ответ» (по умолчанию): русское слово → вводите по-китайски → озвучка и пример, оценка ставится сама. Смешанный: новые слова сначала показываются с иероглифом, потом сайт чередует «на слух» и «скажи по-китайски».</p>
+        <p class="hint-sub">Слова всё равно идут по порядку с HSK 1 — это просто потолок.</p>
       </div>
-      <label class="check"><input type="checkbox" id="sp" ${st.showPinyin ? 'checked' : ''}> Показывать пиньинь сразу</label>
-      <label class="check"><input type="checkbox" id="ap" ${st.autoplay ? 'checked' : ''}> Автоматически озвучивать</label>
-      <label class="check"><input type="checkbox" id="ho" ${st.hanziOnly ? 'checked' : ''}> Отвечать только иероглифами</label>
-      <p class="muted small">Тренирует набор на телефоне: печатаете пиньинь на китайской клавиатуре и выбираете нужный иероглиф (как в WeChat). Выключите, чтобы принимался и пиньинь.</p>
-    </div>
-    <div class="card">
-      <div class="field"><label class="lbl" for="vc">Голос</label>
-        <select id="vc">${voices.length ? voices.map((v) => `<option ${v.name === st.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Китайский голос не найден</option>'}</select>
-        <button class="btn sm" data-say="你好，我叫阿尔乔姆。我在学汉语。">Проверить</button>
+      <div class="field">
+        <label class="lbl">Практичные наборы</label>
+        ${deckRows}
       </div>
-      <div class="field"><label class="lbl" for="rt">Скорость речи: <span id="rtv">${st.rate}</span></label><input type="range" id="rt" min="0.4" max="1.2" step="0.05" value="${st.rate}"></div>
+      <div class="field">
+        <label class="lbl" for="np">Дополнительно новых карточек в день (сверх уроков)</label>
+        <input type="number" id="np" min="0" max="100" value="${st.newPerDay}" style="width:110px">
+      </div>
+      <div class="field">
+        <label class="lbl">Режим карточек</label>
+        <div class="seg" id="mode">${[['type', 'Пишу ответ'], ['mixed', 'Смешанный'], ['read', 'Читаю'], ['listen', 'Слушаю'], ['speak', 'Говорю']].map(([k, n]) => `<button type="button" data-m="${k}" class="${st.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <p class="hint-sub">«Пишу ответ»: русское слово → вводите по-китайски → озвучка и пример, оценка ставится сама. «Смешанный»: новые слова показываются с иероглифом, затем чередуются аудирование и речь.</p>
+      </div>
+      <label class="switch-row">
+        <span class="sw-text"><b>Показывать пиньинь сразу</b><small>В режиме чтения карточек</small></span>
+        <input type="checkbox" id="sp" ${st.showPinyin ? 'checked' : ''}>
+      </label>
+      <label class="switch-row">
+        <span class="sw-text"><b>Автоматически озвучивать</b><small>Проигрывать слово при открытии карточки</small></span>
+        <input type="checkbox" id="ap" ${st.autoplay ? 'checked' : ''}>
+      </label>
+      <label class="switch-row">
+        <span class="sw-text"><b>Отвечать только иероглифами</b><small>Тренирует набор на китайской клавиатуре (как в WeChat). Выключите, чтобы принимался и пиньинь.</small></span>
+        <input type="checkbox" id="ho" ${st.hanziOnly ? 'checked' : ''}>
+      </label>
     </div>
+
     <div class="card">
-      <h3>Прогресс</h3>
-      <p class="muted small">Прогресс хранится только в этом браузере. Чтобы перенести его на телефон или не потерять, сохраните файл и загрузите на другом устройстве.</p>
+      <div class="field">
+        <label class="lbl" for="vc">Голос озвучки</label>
+        <div class="row">
+          <select id="vc" style="flex:1;min-width:200px">${voices.length ? voices.map((v) => `<option ${v.name === st.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Китайский голос не найден</option>'}</select>
+          <button type="button" class="btn sm soft" data-say="你好，我叫阿尔乔姆。我在学汉语。">${ico('volume')} Проверить</button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="lbl" for="rt">Скорость речи: <span id="rtv" class="tnum">${st.rate}×</span></label>
+        <input type="range" id="rt" min="0.4" max="1.2" step="0.05" value="${st.rate}">
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Резервная копия прогресса</h3>
+      <p class="muted small" style="margin:0 0 12px">Прогресс хранится локально в этом браузере. Чтобы перенести его на телефон или не потерять, сохраните файл и загрузите на другом устройстве.</p>
       <div class="row">
-        <button class="btn sm" id="exp">💾 Сохранить в файл</button>
-        <label class="btn sm">📂 Загрузить из файла<input type="file" id="imp" accept=".json,application/json" hidden></label>
-        <button class="btn sm" id="rst" style="color:var(--bad)">Сбросить всё</button>
+        <button type="button" class="btn sm soft" id="exp">${ico('download')} Сохранить в файл</button>
+        <label class="btn sm soft">${ico('upload')} Загрузить из файла<input type="file" id="imp" accept=".json,application/json" hidden></label>
+        <button type="button" class="btn sm danger" id="rst">Сбросить всё</button>
       </div>
     </div>`;
-  app.querySelectorAll('[data-deck]').forEach((c) => { c.onchange = () => { st.decks[c.dataset.deck] = c.checked; session = null; save(); }; });
-  document.getElementById('ml').onchange = (e) => { st.maxLevel = +e.target.value; session = null; save(); };
-  document.getElementById('np').onchange = (e) => { st.newPerDay = Math.max(0, Math.min(100, +e.target.value || 0)); session = null; save(); };
+  app.querySelectorAll('#themeSeg [data-th]').forEach((b) => { b.onclick = () => { st.theme = b.dataset.th; save(); applyTheme(); renderSettings(); }; });
+  app.querySelectorAll('[data-deck]').forEach((c) => { c.onchange = () => { st.decks[c.dataset.deck] = c.checked; session = null; save(); updateSideBadge(); }; });
+  document.getElementById('ml').onchange = (e) => { st.maxLevel = +e.target.value; session = null; save(); updateSideBadge(); };
+  document.getElementById('np').onchange = (e) => { st.newPerDay = Math.max(0, Math.min(100, +e.target.value || 0)); session = null; save(); updateSideBadge(); };
   app.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { st.mode = b.dataset.m; save(); renderSettings(); }; });
   document.getElementById('sp').onchange = (e) => { st.showPinyin = e.target.checked; save(); };
   document.getElementById('ap').onchange = (e) => { st.autoplay = e.target.checked; save(); };
   document.getElementById('ho').onchange = (e) => { st.hanziOnly = e.target.checked; save(); };
   document.getElementById('vc').onchange = (e) => { st.voice = e.target.value; save(); };
-  document.getElementById('rt').oninput = (e) => { st.rate = +e.target.value; document.getElementById('rtv').textContent = st.rate; save(); };
+  document.getElementById('rt').oninput = (e) => { st.rate = +e.target.value; document.getElementById('rtv').textContent = st.rate + '×'; save(); };
   document.getElementById('exp').onclick = () => {
     const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `chinese-progress-${todayKey()}.json`; a.click();
   };
   document.getElementById('imp').onchange = (e) => {
     const f = e.target.files[0]; if (!f) return;
-    f.text().then((t) => { const d = JSON.parse(t); if (!d.cards) throw new Error(); localStorage.setItem(STORE_KEY, JSON.stringify(d)); S = load(); session = null; toast('Прогресс загружен'); renderSettings(); })
+    f.text().then((t) => { const d = JSON.parse(t); if (!d.cards) throw new Error(); localStorage.setItem(STORE_KEY, JSON.stringify(d)); S = load(); session = null; applyTheme(); updateSideBadge(); toast('Прогресс загружен'); renderSettings(); })
       .catch(() => toast('Не удалось прочитать файл'));
   };
   document.getElementById('rst').onclick = () => {
-    if (confirm('Удалить весь прогресс? Это нельзя отменить.')) { localStorage.removeItem(STORE_KEY); S = load(); session = null; toast('Прогресс сброшен'); renderSettings(); }
+    if (confirm('Удалить весь прогресс? Это нельзя отменить.')) { localStorage.removeItem(STORE_KEY); S = load(); session = null; applyTheme(); updateSideBadge(); toast('Прогресс сброшен'); renderSettings(); }
   };
 }
 
@@ -965,7 +1348,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault(); installPrompt = e;
   const b = document.getElementById('installBtn'); if (b) b.hidden = false;
 });
-window.addEventListener('appinstalled', () => { installPrompt = null; toast('Приложение установлено 🎉'); });
+window.addEventListener('appinstalled', () => { installPrompt = null; toast('Приложение установлено'); });
 function isStandalone() { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone; }
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(() => {
