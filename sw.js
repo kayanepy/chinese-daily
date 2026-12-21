@@ -1,9 +1,12 @@
 // Офлайн-кэш: сайт работает без интернета после первого открытия.
-// Когда есть интернет — всегда берём свежую версию с сервера (обновления приходят сразу),
-// без интернета — отдаём сохранённую копию.
-const VERSION = 'zh-daily-v16';
+// Основные файлы: сначала сеть (свежие обновления), при офлайне — кэш.
+// Нейро-аудио (audio/*.mp3): кэш-сначала в отдельном постоянном кэше (мгновенный повтор и офлайн).
+const VERSION = 'zh-daily-v17';
+const AUDIO_CACHE = 'zh-daily-audio-v1';
 const FILES = [
-  './', 'index.html', 'style.css', 'data.js', 'data-hsk34.js', 'examples.js', 'course-hsk1.js', 'course-hsk2.js', 'course-hsk3.js', 'course-hsk4.js', 'lessons.js', 'grammar-engine.js', 'app.js',
+  './', 'index.html', 'style.css', 'data.js', 'data-hsk34.js', 'examples.js',
+  'course-hsk1.js', 'course-hsk2.js', 'course-hsk3.js', 'course-hsk4.js',
+  'stories.js', 'audio-manifest.js', 'lessons.js', 'grammar-engine.js', 'app.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
 ];
 
@@ -18,13 +21,25 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== AUDIO_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.includes('/audio/') && url.pathname.endsWith('.mp3')) {
+    e.respondWith((async () => {
+      const cache = await caches.open(AUDIO_CACHE);
+      const cached = await cache.match(e.request);
+      if (cached) return cached;
+      const res = await fetch(e.request);
+      if (res && res.ok) cache.put(e.request, res.clone());
+      return res;
+    })());
+    return;
+  }
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     try {
