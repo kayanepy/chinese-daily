@@ -119,7 +119,10 @@ const DEFAULT_STATE = {
     autoplay: true,
     showPinyin: true,
     hanziOnly: true,  // ответ только иероглифами (набор на китайской клавиатуре)
+    strictTones: false, // требовать цифры тонов при вводе пиньинем
     theme: 'auto',    // auto | light | dark
+    reviewMode: 'mix', // mix | type | cloze | dictate
+    retryUntilRight: true, // дожимать ошибки в «Повторе» до верного ответа
     gramDiff: 'normal', // normal | hard
     gramSize: 15,
   },
@@ -623,8 +626,53 @@ function startSession() {
   nw.forEach((w, i) => q.splice(Math.min(q.length, (i + 1) * 3), 0, w));
   session = { queue: q.map((w) => w.id), total: q.length, done: 0, revealed: false, mode: null };
 }
+function clozeForWord(w) {
+  const ex = exampleFor(w);
+  if (!ex || !ex[0] || !ex[0].includes(w.hz)) return null;
+  return { ex, masked: ex[0].replace(w.hz, '＿＿') };
+}
+function resolveWordMode(pref, w) {
+  if (pref === 'cloze') return clozeForWord(w) ? 'cloze' : 'type';
+  if (pref === 'dictate') return 'dictate';
+  if (pref === 'type') return 'type';
+  if (pref === 'mix') {
+    return clozeForWord(w) ? pick(['type', 'cloze', 'cloze', 'dictate']) : pick(['type', 'dictate']);
+  }
+  return 'type';
+}
+function findHomophone(input, w) {
+  const raw = input.trim();
+  if (!/[\u4e00-\u9fff]/.test(raw) || normHz(raw) === normHz(w.hz)) return null;
+  const targetPy = numberedPinyin(w.py);
+  return ALL_WORDS.find((o) => o !== w && normHz(o.hz) === normHz(raw) && numberedPinyin(o.py) === targetPy) || null;
+}
+function wordPromptHtml(w, wmode, done, showHint) {
+  if (wmode === 'cloze') {
+    const cz = clozeForWord(w);
+    if (cz) {
+      const html = esc(cz.masked).replace(/＿＿/, `<span class="gap-blank">${done ? esc(w.hz) : '&nbsp;'}</span>`);
+      return `<span class="task-pill t-teal">В контексте</span>
+        <div class="hz gap-sent" style="margin:6px 0 4px">${html}</div>
+        <div class="muted small" style="max-width:44ch">${esc(cz.ex[2])}</div>
+        ${done ? '' : `<button type="button" class="btn-link-sm" id="wordHintBtn">${showHint ? esc(w.ru) : 'Подсказка: перевод слова'}</button>`}`;
+    }
+  }
+  if (wmode === 'dictate') {
+    return `<span class="task-pill t-indigo">Диктант на слух</span>
+      <div class="row center" style="margin:6px 0 2px">${playBtn(w.hz, 'big')}${slowBtn(w.hz)}</div>
+      ${done ? `<div class="ru reveal-in">${esc(w.ru)}</div>` : `<div class="muted small">Послушайте и запишите слово по-китайски</div>
+        <button type="button" class="btn-link-sm" id="wordHintBtn">${showHint ? esc(w.ru) : 'Подсказка: перевод (если омоним)'}</button>`}`;
+  }
+  return `<div class="eyebrow">Напишите по-китайски</div><div class="prompt">${esc(w.ru)}</div>`;
+}
 function cardMode(w) {
   const m = S.settings.mode;
+  if (m === 'adaptive') {
+    const c = S.cards[w.id];
+    if (!c || c.iv < 3) return 'type';
+    if (c.iv < 14) return clozeForWord(w) ? pick(['cloze', 'cloze', 'dictate']) : 'dictate';
+    return clozeForWord(w) ? pick(['dictate', 'cloze', 'speak']) : pick(['dictate', 'speak']);
+  }
   if (m !== 'mixed') return m;
   if (!S.cards[w.id]) return 'read';
   return pick(['read', 'listen', 'speak', 'speak']);
@@ -651,7 +699,7 @@ function renderLearn() {
   const w = WORD_BY_ID[session.queue[0]];
   if (!session.mode) session.mode = cardMode(w);
   const mode = session.mode;
-  if (mode === 'type') return renderTypeCard(w);
+  if (mode === 'type' || mode === 'cloze' || mode === 'dictate') return renderTypeCard(w, mode);
   const isNew = !S.cards[w.id];
   const isPhrase = w.deck === 'phr';
   const pct = Math.round((session.done / Math.max(1, session.total)) * 100);
@@ -700,45 +748,65 @@ function renderLearn() {
   const mic = document.getElementById('mic');
   if (mic) mic.onclick = () => micCheck(w.hz, document.getElementById('recres'), mic);
 }
-// Карточка с вводом: русское слово → пишете по-китайски → озвучка и пример. Оценка ставится сама.
-function renderTypeCard(w) {
+// Карточка с вводом (обычный, в контексте или диктант): ввод → озвучка и пример. Оценка ставится сама.
+function renderTypeCard(w, wmode = 'type') {
   const st = session.tstate || 'ask';
   const tries = session.ttries || 0;
   const done = st !== 'ask';
   const isNew = !S.cards[w.id];
-  const ex = done ? exampleFor(w) : null;
+  const ex = done && wmode !== 'cloze' ? exampleFor(w) : null;
   const pct = Math.round((session.done / Math.max(1, session.total)) * 100);
+  const modeTag = wmode === 'cloze' ? ' · в контексте' : wmode === 'dictate' ? ' · диктант' : '';
   app.innerHTML = `
     <div class="progress"><div style="width:${pct}%"></div></div>
     <div class="row between" style="margin-bottom:10px">
-      <span class="deck-tag ${isNew ? 'new' : ''}">${DECKS[w.deck].name}${isNew ? ' · новое' : ''}</span>
+      <span class="deck-tag ${isNew ? 'new' : ''}">${DECKS[w.deck].name}${isNew ? ' · новое' : ''}${modeTag}</span>
       <span class="muted small tnum">${session.queue.length} осталось</span>
     </div>
     <div class="card flash">
-      <div class="eyebrow">Напишите по-китайски</div>
-      <div class="prompt">${esc(w.ru)}</div>
+      ${wordPromptHtml(w, wmode, done, !!session.showHint)}
       ${done ? `
         <div class="answer reveal-in ${st === 'right' ? 'ok' : 'bad'}">${st === 'right' ? `${ico('check')} ${tries ? 'Верно, со второй попытки' : 'Верно!'}` : `${ico('book')} Правильный ответ`}</div>
         <div class="reveal-in">${hanziDisplay(w.hz, { phrase: w.deck === 'phr' })}</div>
         <div class="py reveal-in">${colorPinyin(w.py)}</div>
+        ${wmode === 'cloze' ? `<div class="small muted">${esc(w.ru)}</div>` : ''}
         ${session.lastInput ? answerDiff(session.lastInput, w) : ''}
         <div class="row center">${playBtn(w.hz)}${slowBtn(w.hz)}${SR ? `<button type="button" class="btn sm soft" id="mic">${ico('mic')} Произношение</button>` : ''}</div>
         <div id="recres" class="rec-result"></div>
         ${ex ? `<div class="example reveal-in"><div class="ex-lbl">Пример</div><div class="row" style="gap:12px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><div class="hz">${esc(ex[0])}</div><div class="py small">${colorPinyin(ex[1])}</div><div class="small muted">${esc(ex[2])}</div></div>${playBtn(ex[0])}</div></div>` : ''}
       ` : `
-        <input class="search answer-input" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ansPlaceholder()}">
+        <input class="search answer-input" id="ans" lang="zh-CN" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ansPlaceholder()}">
         <div id="fb" class="rec-result bad">${tries ? 'Неверно, попробуйте ещё раз' : ''}</div>
-        <div class="check-row"><button type="button" class="btn primary" id="check">Проверить</button><button type="button" class="btn soft" id="giveup">Не помню</button></div>`}
+        <div class="check-row"><button type="button" class="btn primary" id="check">Проверить</button><button type="button" class="btn soft" id="giveup">Не помню</button></div>
+        <p class="hint">${ansHint()}</p>`}
     </div>
     ${!done ? '' : `<div class="actions">${st !== 'right' ? `<button type="button" class="btn primary big" data-tg="0">Дальше ${ico('arrowR')} <small style="font-weight:400;opacity:.88">(повторю через пару карточек)</small></button>`
       : tries ? `<button type="button" class="btn primary big" data-tg="1">Дальше ${ico('arrowR')} <small style="font-weight:400;opacity:.88">(через ${nextIvLabel(w.id, 1)})</small></button>`
       : `<div class="grades two"><button type="button" class="good" data-tg="2">Хорошо<small>через ${nextIvLabel(w.id, 2)} · Enter</small></button><button type="button" class="easy" data-tg="3">Легко<small>через ${nextIvLabel(w.id, 3)}</small></button></div>`}</div>`}`;
+  const hb = document.getElementById('wordHintBtn');
+  if (hb) hb.onclick = () => { session.showHint = !session.showHint; renderLearn(); };
   if (!done) {
+    if (wmode === 'dictate' && !session.dictPlayed) { session.dictPlayed = true; speak(w.hz); }
     const inp = document.getElementById('ans'); inp.focus();
     const check = () => {
       if (!inp.value.trim()) return;
-      if (checkAnswer(inp.value, w) || ALL_WORDS.some((o) => o.ru === w.ru && o !== w && checkAnswer(inp.value, o))) { session.tstate = 'right'; renderLearn(); }
-      else { session.ttries = tries + 1; session.lastInput = inp.value.trim(); document.getElementById('fb').innerHTML = wrongMsg(inp.value, w); inp.select(); }
+      const altMatch = wmode === 'type' && ALL_WORDS.some((o) => o.ru === w.ru && o !== w && checkAnswer(inp.value, o));
+      if (checkAnswer(inp.value, w) || altMatch) { session.tstate = 'right'; renderLearn(); }
+      else {
+        const hom = wmode === 'dictate' ? findHomophone(inp.value, w) : null;
+        if (hom) {
+          const fb = document.getElementById('fb');
+          fb.className = 'rec-result muted';
+          fb.innerHTML = `Звучит так же — это <span class="hz">${esc(hom.hz)}</span> («${esc(hom.ru)}»), а нужно слово «<b>${esc(w.ru)}</b>». Попробуйте ещё раз!`;
+          inp.select();
+          return;
+        }
+        session.ttries = tries + 1; session.lastInput = inp.value.trim();
+        const fb = document.getElementById('fb');
+        fb.className = 'rec-result bad';
+        fb.innerHTML = wrongMsg(inp.value, w);
+        inp.select();
+      }
     };
     inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); check(); } };
     document.getElementById('check').onclick = check;
@@ -756,12 +824,12 @@ function answer(g) {
   grade(id, g);
   if (g === 0) session.queue.splice(Math.min(session.queue.length, 3), 0, id);
   else session.done++;
-  session.revealed = false; session.mode = null; session.tstate = null; session.ttries = 0; session.lastInput = '';
+  session.revealed = false; session.mode = null; session.tstate = null; session.ttries = 0; session.lastInput = ''; session.showHint = false; session.dictPlayed = false;
   renderLearn();
 }
 document.addEventListener('keydown', (e) => {
   if (!location.hash.startsWith('#/learn') || !session || e.target.matches('input,select,textarea,button')) return;
-  if (session.mode === 'type') return;
+  if (session.mode === 'type' || session.mode === 'cloze' || session.mode === 'dictate') return;
   if (!session.revealed && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); session.revealed = true; renderLearn(); }
   else if (session.revealed && ['1', '2', '3', '4'].includes(e.key)) answer(+e.key - 1);
 });
@@ -815,12 +883,14 @@ function checkAnswer(input, w) {
   if (S.settings.hanziOnly) return false;
   const inp = raw.toLowerCase().replace(/v/g, 'u').replace(/ü/g, 'u').replace(/[\s'’.,!?。，！？…—-]/g, '');
   if (/\d/.test(inp)) return inp.replace(/[05]/g, '') === numberedPinyin(w.py);
+  if (S.settings.strictTones) return false;
   return plain(inp) === plain(w.py).replace(/[\s'’.,!?。，！？…—-]/g, '');
 }
 function nHz(n) { return n % 10 === 1 && n % 100 !== 11 ? 'иероглиф' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'иероглифа' : 'иероглифов'; }
 function wrongMsg(input, w) {
   const hasHz = /[一-鿿]/.test(input);
   if (S.settings.hanziOnly && !hasHz) return `${ico('keyboard')} Нужны иероглифы: наберите пиньинь на китайской клавиатуре и выберите нужный иероглиф`;
+  if (!hasHz && S.settings.strictTones && !/\d/.test(input)) return `${ico('wave')} Укажите тоны цифрами (например, <b>ni3hao3</b>) — включена проверка тонов`;
   if (!w) return `${ico('xCircle')} Неверно, попробуйте ещё раз`;
   if (hasHz) {
     const d = charDiff(input, w.hz);
@@ -831,7 +901,7 @@ function wrongMsg(input, w) {
     return `${ico('xCircle')} Ваш ответ: <span class="hz diff">${d.a}</span><div class="small muted">${notes.join(', ')} · в слове ${len} ${nHz(len)}. Попробуйте ещё раз.</div>`;
   }
   const d = pinyinDiff(input, w.py);
-  return `${ico('xCircle')} Ваш ответ: <span class="diff">${d.html}</span><div class="small muted">${d.bad ? 'красным — неверные слоги' : ''}${d.bad && d.miss ? ', ' : ''}${d.miss ? `не хватает слогов: ${d.miss}` : ''}. Попробуйте ещё раз.</div>`;
+  return `${ico('xCircle')} Ваш ответ: <span class="diff">${d.html}</span><div class="small muted">${d.bad ? 'красным — неверные слоги' : ''}${d.bad && d.miss ? ', ' : ''}${d.miss ? `не хватает слогов: ${d.miss}` : ''}${!d.bad && !d.miss && S.settings.strictTones ? 'проверьте номера тонов' : ''}. Попробуйте ещё раз.</div>`;
 }
 function answerDiff(input, w) {
   if (!input) return '';
@@ -841,8 +911,8 @@ function answerDiff(input, w) {
   }
   return `<div class="diff-box">Вы написали: <span class="diff">${pinyinDiff(input, w.py).html}</span></div>`;
 }
-function ansPlaceholder() { return S.settings.hanziOnly ? 'Введите иероглифы' : 'Иероглифы или пиньинь'; }
-function ansHint() { return S.settings.hanziOnly ? `${ico('keyboard')} Китайская клавиатура: наберите пиньинь и выберите иероглиф` : 'Тоны можно не ставить. ü пишется как v или u.'; }
+function ansPlaceholder() { return S.settings.hanziOnly ? 'Введите иероглифы' : S.settings.strictTones ? 'Иероглифы или пиньинь с тонами (ni3hao3)' : 'Иероглифы или пиньинь'; }
+function ansHint() { return S.settings.hanziOnly ? `${ico('keyboard')} Китайская клавиатура: наберите пиньинь и выберите иероглиф` : S.settings.strictTones ? 'Указывайте тоны цифрами (ni3hao3). ü пишется как v или u.' : 'Тоны можно не ставить. ü пишется как v или u.'; }
 function dayLabel(key) {
   if (key === todayKey()) return 'Сегодня';
   const y = new Date(); y.setDate(y.getDate() - 1);
@@ -975,17 +1045,33 @@ function renderReview(arg) {
 
   const sets = reviewSets();
   const size = S.settings.reviewSize ?? 20;
+  const rmode = S.settings.reviewMode || 'mix';
+  const retryOn = S.settings.retryUntilRight !== false;
+  const modeDesc = {
+    mix: '<b>Микс:</b> чередует ввод по-русски, пропуск в живом предложении и диктант на слух.',
+    type: '<b>Ввод:</b> русское слово → вводите по-китайски.',
+    cloze: '<b>В контексте:</b> вписываете пропущенное слово прямо в реальное китайское предложение.',
+    dictate: '<b>Диктант на слух:</b> слышите произношение (без перевода) → записываете слово; омонимы подсказываются.',
+  }[rmode];
   const dates = reviewDates(sets);
   const topDates = dates.slice(0, 5);
   const restDates = dates.length - topDates.length;
-  const inputDesc = S.settings.hanziOnly
-    ? 'иероглифами на китайской клавиатуре (пиньинь можно включить в <a href="#/settings">настройках</a>)'
-    : 'иероглифами или пиньинем (<b>nihao</b>, <b>ni3hao3</b>)';
   app.innerHTML = `<div class="row between" style="margin-bottom:8px"><h1 style="margin:0">Повтор</h1>${tabBar}</div>
-    <p class="lead">Свободная тренировка слов: появляется слово по-русски, вы вводите его по-китайски — ${inputDesc}. Ошибки попадают в «Ошибки в повторе», а начатые слова — в ближайшее основное повторение.</p>
-    <div class="row" style="margin-bottom:6px">
-      <span class="small muted" style="font-weight:600">Слов за раз:</span>
-      <div class="seg" id="rsize">${[10, 20, 50, 0].map((n) => `<button type="button" data-n="${n}" class="${size === n ? 'on' : ''}">${n || 'Все'}</button>`).join('')}</div>
+    <p class="lead">Тренировка слов с выбором формата. Ошибки попадают в «Ошибки в повторе», а начатые слова — в ближайшее основное повторение.</p>
+    <div class="card">
+      <div class="row between" style="gap:10px;margin-bottom:10px">
+        <span class="small muted" style="font-weight:600">Формат:</span>
+        <div class="seg" id="rmode">${[['mix', 'Микс'], ['type', 'Ввод'], ['cloze', 'В контексте'], ['dictate', 'Диктант']].map(([k, n]) => `<button type="button" data-rm="${k}" class="${rmode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      </div>
+      <div class="row between" style="gap:10px">
+        <span class="small muted" style="font-weight:600">Слов за раз:</span>
+        <div class="seg" id="rsize">${[10, 20, 50, 0].map((n) => `<button type="button" data-n="${n}" class="${size === n ? 'on' : ''}">${n || 'Все'}</button>`).join('')}</div>
+      </div>
+      <p class="muted small" style="margin:10px 0 8px">${modeDesc}</p>
+      <label class="switch-row" style="padding-bottom:0">
+        <span class="sw-text"><b>Дожимать ошибки до верного ответа</b><small>Слово возвращается через 3 карточки, пока не введёте его без ошибок</small></span>
+        <input type="checkbox" id="rretry" ${retryOn ? 'checked' : ''}>
+      </label>
     </div>
     <h2>Особые</h2>
     <div class="chips">${['mistakes', 'hard', 'week', 'started'].map((k) => chip(k, sets[k])).join('')}</div>
@@ -1000,7 +1086,9 @@ function renderReview(arg) {
     <h2>По ситуациям (фразы)</h2>
     <div class="chips">${SITUATIONS.map((s) => chip('sit:' + s.id, sets['sit:' + s.id])).join('')}</div>`;
   app.querySelectorAll('#rvTab [data-rt]').forEach((b) => { b.onclick = () => { reviewTab = b.dataset.rt; renderReview(); }; });
+  app.querySelectorAll('#rmode [data-rm]').forEach((b) => { b.onclick = () => { S.settings.reviewMode = b.dataset.rm; save(); renderReview(); }; });
   app.querySelectorAll('#rsize [data-n]').forEach((b) => { b.onclick = () => { S.settings.reviewSize = +b.dataset.n; save(); renderReview(); }; });
+  document.getElementById('rretry').onchange = (e) => { S.settings.retryUntilRight = e.target.checked; save(); };
   app.querySelectorAll('[data-set]').forEach((b) => { b.onclick = () => startReview(sets[b.dataset.set]); });
   const ad = document.getElementById('allDatesBtn');
   if (ad) ad.onclick = () => openDatesModal(dates, sets);
@@ -1123,9 +1211,16 @@ function lessonReviewBox(sets) {
 }
 function startReview(set) {
   const size = S.settings.reviewSize ?? 20;
+  const pref = S.settings.reviewMode || 'mix';
   let words = shuffle([...set.words]);
   if (size > 0) words = words.slice(0, size);
-  rv = { name: set.name, queue: words.map((w) => w.id), total: words.length, right: 0, wrong: [], state: 'ask', tries: 0, retried: {}, said: {} };
+  const modes = {};
+  words.forEach((w) => { modes[w.id] = resolveWordMode(pref, w); });
+  rv = {
+    name: set.name, pref, queue: words.map((w) => w.id), modes,
+    total: words.length, done: 0, right: 0, wrong: [],
+    state: 'ask', tries: 0, retried: {}, said: {}, showHint: false, dictPlayed: false,
+  };
   location.hash = '#/review/go';
 }
 function drawReviewCard() {
@@ -1150,26 +1245,32 @@ function drawReviewCard() {
     return;
   }
   const w = WORD_BY_ID[rv.queue[0]];
-  const pct = Math.round(((rv.total - rv.queue.length) / Math.max(1, rv.total)) * 100);
+  const wmode = (rv.modes && rv.modes[w.id]) || 'type';
+  const retries = rv.retried[w.id] || 0;
+  const pct = Math.round((rv.done / Math.max(1, rv.total)) * 100);
   const done = rv.state !== 'ask';
-  const ex = done ? exampleFor(w) : null;
+  const ex = done && wmode !== 'cloze' ? exampleFor(w) : null;
   app.innerHTML = `
     <div class="row between" style="margin-bottom:8px"><b class="small">${esc(rv.name)}</b><span class="muted small tnum">${rv.queue.length} осталось</span></div>
     <div class="progress"><div style="width:${pct}%"></div></div>
     <div class="card flash">
-      <span class="deck-tag">${DECKS[w.deck].name}${w.sit ? ' · ' + esc(w.sit) : ''}</span>
-      <div class="prompt">${esc(w.ru)}</div>
+      <div class="row center" style="gap:6px">
+        <span class="deck-tag">${DECKS[w.deck].name}${w.sit ? ' · ' + esc(w.sit) : ''}</span>
+        ${retries ? '<span class="pill accent">повтор ошибки</span>' : ''}
+      </div>
+      ${wordPromptHtml(w, wmode, done, !!rv.showHint)}
       ${done ? `
         <div class="answer reveal-in ${rv.state === 'right' ? 'ok' : 'bad'}">${rv.state === 'right' ? `${ico('check')} Верно!` : `${ico('book')} Правильный ответ`}</div>
         <div class="reveal-in">${hanziDisplay(w.hz, { phrase: w.deck === 'phr' })}</div>
         <div class="py reveal-in">${colorPinyin(w.py)}</div>
+        ${wmode === 'cloze' ? `<div class="small muted">${esc(w.ru)}</div>` : ''}
         ${rv.lastInput ? answerDiff(rv.lastInput, w) : ''}
         <div class="row center">${playBtn(w.hz)}${slowBtn(w.hz)}</div>
         ${SR ? `<button type="button" class="btn big ${rv.said[w.id] != null ? 'soft' : 'primary'}" id="mic" style="margin-top:6px;max-width:420px">${ico('mic')} ${rv.said[w.id] != null ? 'Сказать ещё раз' : 'Скажите вслух — проверю'}</button><div id="recres" class="rec-result"></div>` : ''}
         ${ex ? `<div class="example reveal-in"><div class="ex-lbl">Пример</div>
           <div class="row" style="gap:12px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><div class="hz">${esc(ex[0])}</div><div class="py small">${colorPinyin(ex[1])}</div><div class="small muted">${esc(ex[2])}</div></div>${playBtn(ex[0])}</div></div>` : ''}
       ` : `
-        <input class="search answer-input" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ansPlaceholder()}">
+        <input class="search answer-input" id="ans" lang="zh-CN" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ansPlaceholder()}">
         <div id="fb" class="rec-result">${rv.tries ? 'Неверно, попробуйте ещё раз' : ''}</div>
         <div class="check-row">
           <button type="button" class="btn primary" id="check">Проверить</button>
@@ -1177,14 +1278,32 @@ function drawReviewCard() {
         </div>
         <p class="hint">${ansHint()}</p>`}
     </div>
-    ${done ? `<div class="actions"><button type="button" class="btn primary big" id="next">Дальше ${ico('arrowR')}</button></div>` : ''}`;
+    ${done ? `<div class="actions"><button type="button" class="btn primary big" id="next">Дальше ${ico('arrowR')}</button>${retries >= 2 && rv.state !== 'right' ? '<button type="button" class="btn-link-sm" id="dropWord" style="display:block;margin:8px auto 0">Убрать слово из этой сессии</button>' : ''}</div>` : ''}`;
+  const hb = document.getElementById('wordHintBtn');
+  if (hb) hb.onclick = () => { rv.showHint = !rv.showHint; drawReviewCard(); };
   if (!done) {
+    if (wmode === 'dictate' && !rv.dictPlayed) { rv.dictPlayed = true; speak(w.hz); }
     const inp = document.getElementById('ans');
     inp.focus();
     const check = () => {
       if (!inp.value.trim()) return;
-      if (checkAnswer(inp.value, w) || ALL_WORDS.some((o) => o.ru === w.ru && o !== w && checkAnswer(inp.value, o))) { if (!rv.tries) rv.right++; rv.state = 'right'; finishWord(w); }
-      else { rv.tries++; rv.lastInput = inp.value.trim(); document.getElementById('fb').className = 'rec-result bad'; document.getElementById('fb').innerHTML = wrongMsg(inp.value, w); inp.select(); }
+      const altMatch = wmode === 'type' && ALL_WORDS.some((o) => o.ru === w.ru && o !== w && checkAnswer(inp.value, o));
+      if (checkAnswer(inp.value, w) || altMatch) { if (!rv.tries && !retries) rv.right++; rv.state = 'right'; finishWord(w); }
+      else {
+        const hom = wmode === 'dictate' ? findHomophone(inp.value, w) : null;
+        if (hom) {
+          const fb = document.getElementById('fb');
+          fb.className = 'rec-result muted';
+          fb.innerHTML = `Звучит так же — это <span class="hz">${esc(hom.hz)}</span> («${esc(hom.ru)}»), а нужно слово «<b>${esc(w.ru)}</b>». Попробуйте ещё раз!`;
+          inp.select();
+          return;
+        }
+        rv.tries++; rv.lastInput = inp.value.trim();
+        const fb = document.getElementById('fb');
+        fb.className = 'rec-result bad';
+        fb.innerHTML = wrongMsg(inp.value, w);
+        inp.select();
+      }
     };
     inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); check(); } };
     document.getElementById('check').onclick = check;
@@ -1192,8 +1311,10 @@ function drawReviewCard() {
   } else {
     speak(w.hz);
     const nx = document.getElementById('next');
-    nx.onclick = nextReview;
+    nx.onclick = () => nextReview(false);
     nx.focus();
+    const dw = document.getElementById('dropWord');
+    if (dw) dw.onclick = () => nextReview(true);
     const mic = document.getElementById('mic');
     if (mic) mic.onclick = () => micCheck(w.hz, document.getElementById('recres'), mic, (p) => {
       rv.said[w.id] = Math.max(rv.said[w.id] || 0, p);
@@ -1204,20 +1325,29 @@ function drawReviewCard() {
   }
 }
 function finishWord(w) {
-  if (rv.tries) {
+  if (rv.tries || rv.state !== 'right') {
     if (!rv.wrong.includes(w.id)) rv.wrong.push(w.id);
     S.mistakes = [w.id, ...(S.mistakes || []).filter((x) => x !== w.id)].slice(0, 200);
     if (S.cards[w.id]) S.cards[w.id].due = Math.min(S.cards[w.id].due, Date.now());
-  } else if (S.mistakes && rv.retried[w.id] === undefined) {
+  } else if (S.mistakes && !rv.retried[w.id]) {
     S.mistakes = S.mistakes.filter((x) => x !== w.id);
   }
   save();
   drawReviewCard();
 }
-function nextReview() {
+function nextReview(forceDrop = false) {
   const id = rv.queue.shift();
-  if (rv.tries && !rv.retried[id]) { rv.retried[id] = true; rv.queue.push(id); }
-  rv.state = 'ask'; rv.tries = 0; rv.lastInput = '';
+  const w = WORD_BY_ID[id];
+  const retryUntil = S.settings.retryUntilRight !== false;
+  const needRetry = !forceDrop && (rv.tries > 0 || rv.state !== 'right') && (retryUntil || !rv.retried[id]);
+  if (needRetry) {
+    rv.retried[id] = (rv.retried[id] || 0) + 1;
+    if (rv.modes && w) rv.modes[id] = resolveWordMode(rv.pref || 'mix', w);
+    rv.queue.splice(Math.min(rv.queue.length, 3), 0, id);
+  } else {
+    rv.done++;
+  }
+  rv.state = 'ask'; rv.tries = 0; rv.lastInput = ''; rv.showHint = false; rv.dictPlayed = false;
   drawReviewCard();
 }
 document.addEventListener('keydown', (e) => {
@@ -1491,8 +1621,8 @@ function renderSettings() {
       </div>
       <div class="field">
         <label class="lbl">Режим карточек</label>
-        <div class="seg" id="mode">${[['type', 'Пишу ответ'], ['mixed', 'Смешанный'], ['read', 'Читаю'], ['listen', 'Слушаю'], ['speak', 'Говорю']].map(([k, n]) => `<button type="button" data-m="${k}" class="${st.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-        <p class="hint-sub">«Пишу ответ»: русское слово → вводите по-китайски → озвучка и пример, оценка ставится сама. «Смешанный»: новые слова показываются с иероглифом, затем чередуются аудирование и речь.</p>
+        <div class="seg" id="mode">${[['adaptive', 'Адаптивный'], ['type', 'Пишу ответ'], ['mixed', 'Смешанный'], ['read', 'Читаю'], ['listen', 'Слушаю'], ['speak', 'Говорю']].map(([k, n]) => `<button type="button" data-m="${k}" class="${st.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <p class="hint-sub">«Адаптивный»: сложность растёт со зрелостью слова (новые — ввод по-русски, 3+ дня — пропуск в предложении и диктант на слух, 14+ дней — диктант и речь). «Пишу ответ»: всегда ввод по-русски.</p>
       </div>
       <div class="field">
         <label class="lbl">Сложность грамматики (домашка и повтор)</label>
@@ -1510,6 +1640,10 @@ function renderSettings() {
       <label class="switch-row">
         <span class="sw-text"><b>Отвечать только иероглифами</b><small>Тренирует набор на китайской клавиатуре (как в WeChat). Выключите, чтобы принимался и пиньинь.</small></span>
         <input type="checkbox" id="ho" ${st.hanziOnly ? 'checked' : ''}>
+      </label>
+      <label class="switch-row">
+        <span class="sw-text"><b>Требовать тоны при вводе пиньинем</b><small>Когда ввод иероглифами выключен — нужно писать тоны цифрами (например, ni3hao3).</small></span>
+        <input type="checkbox" id="st" ${st.strictTones ? 'checked' : ''}>
       </label>
     </div>
 
@@ -1545,6 +1679,7 @@ function renderSettings() {
   document.getElementById('sp').onchange = (e) => { st.showPinyin = e.target.checked; save(); };
   document.getElementById('ap').onchange = (e) => { st.autoplay = e.target.checked; save(); };
   document.getElementById('ho').onchange = (e) => { st.hanziOnly = e.target.checked; save(); };
+  document.getElementById('st').onchange = (e) => { st.strictTones = e.target.checked; save(); };
   document.getElementById('vc').onchange = (e) => { st.voice = e.target.value; save(); };
   document.getElementById('rt').oninput = (e) => { st.rate = +e.target.value; document.getElementById('rtv').textContent = st.rate + '×'; save(); };
   document.getElementById('exp').onclick = () => {
