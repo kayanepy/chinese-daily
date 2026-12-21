@@ -2351,6 +2351,108 @@ body.modal-open { overflow: hidden; }
   .date-row { flex-wrap: wrap; gap: 6px; }
 }
 
+/* ---------- Stories (Graded Readers) & Word Popover ---------- */
+.story-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.story-card {
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm), var(--inner-hi);
+  text-decoration: none;
+  color: var(--text);
+  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+.story-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover), var(--inner-hi); border-color: var(--border-strong); }
+.story-card.done { border-color: color-mix(in srgb, var(--ok) 26%, transparent); }
+.story-t { font-size: 22px; line-height: 1.25; }
+
+.story-body { display: flex; flex-direction: column; gap: 4px; }
+.story-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  margin: 0 -12px;
+  border-radius: 14px;
+  transition: background 0.2s var(--ease);
+}
+.story-line.is-speaking { background: var(--accent-soft); }
+.story-line-main { flex: 1; min-width: 0; }
+.story-line-acts { display: flex; align-items: center; gap: 6px; flex: none; margin-top: 2px; }
+.story-zh { font-size: 21px; line-height: 1.65; color: var(--text); }
+
+/* WeChat-style chat stories */
+.story-chat { display: flex; flex-direction: column; gap: 10px; }
+.chat-msg { display: flex; }
+.chat-msg.other { justify-content: flex-start; }
+.chat-msg.me { justify-content: flex-end; }
+.chat-bubble {
+  max-width: 88%;
+  padding: 12px 15px;
+  border-radius: 18px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  transition: background 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+.chat-msg.other .chat-bubble { border-bottom-left-radius: 6px; }
+.chat-msg.me .chat-bubble {
+  border-bottom-right-radius: 6px;
+  background: color-mix(in srgb, var(--ok-soft) 55%, var(--surface));
+  border-color: color-mix(in srgb, var(--ok) 18%, transparent);
+}
+.chat-msg.is-speaking .chat-bubble {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.chat-meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+
+/* Clickable words inside stories */
+.sw {
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 1px 1px;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+}
+.sw.known:hover { background: var(--accent-soft); color: var(--accent); }
+.sw.sel { background: var(--accent-fill); color: #fff !important; }
+
+/* Floating word lookup drawer */
+.word-pop {
+  position: fixed;
+  left: 50%;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(calc(100vw - 24px), 560px);
+  z-index: 65;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  padding: 12px 14px;
+  box-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.34), var(--inner-hi);
+}
+@media (min-width: 960px) {
+  .word-pop { bottom: 24px; left: calc(50% + var(--sidebar-w) / 2); }
+}
+.wp-main { display: flex; align-items: center; gap: 12px; }
+.wp-hz { font-size: 28px; line-height: 1.1; flex: none; }
+.wp-meta { flex: 1; min-width: 0; }
+.wp-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+@media (max-width: 520px) {
+  .wp-main { flex-wrap: wrap; }
+  .wp-acts { width: 100%; justify-content: flex-end; }
+}
+
+.story-q { margin-bottom: 16px; }
+.story-q:last-of-type { margin-bottom: 0; }
+
 /* ---------- Reduced Motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

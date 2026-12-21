@@ -26,6 +26,11 @@ function speakerCls(dlg, who) {
   const idx = uniqSpk.indexOf(who);
   return idx === 1 ? 'spk-b' : idx >= 2 ? 'spk-c' : 'spk-a';
 }
+function speakerGender(dlg, who) {
+  const uniqSpk = [];
+  dlg.forEach((x) => { if (!uniqSpk.includes(x[0])) uniqSpk.push(x[0]); });
+  return uniqSpk.indexOf(who) % 2 === 1 ? 'm' : 'f';
+}
 
 /* ---------- Список уроков ---------- */
 function nextLessonCard() {
@@ -194,12 +199,12 @@ function renderLessonInfo(n) {
         ${L.dlg.map((x) => `<div class="phrase dlg ${speakerCls(L.dlg, x[0])}">
           <span class="who">${esc(x[0])}</span>
           <div class="body"><div class="hz">${esc(x[1])}</div><div class="py">${colorPinyin(x[2])}</div><div class="ru">${esc(x[3])}</div></div>
-          <div class="tools">${playBtn(x[1])}</div>
+          <div class="tools">${playBtn(x[1], '', speakerGender(L.dlg, x[0]))}</div>
         </div>`).join('')}
       </div>
     </div>`;
   const allBtn = document.getElementById('all');
-  allBtn.onclick = () => speakSequence(L.dlg.map((x) => x[1]), '#infoDlg .phrase.dlg', allBtn, dlgIdle);
+  allBtn.onclick = () => speakSequence(L.dlg.map((x) => ({ text: x[1], gender: speakerGender(L.dlg, x[0]) })), '#infoDlg .phrase.dlg', allBtn, dlgIdle);
   document.getElementById('rvl').onclick = () => startReview({ name: `${lessonName(L)} · ${L.zh}`, words });
   document.getElementById('gvl').onclick = () => startGramDrill({ name: `Грамматика · ${lessonName(L)}`, topics: gramTopics().filter((g) => g.lessonKey === L.key), size: 0 });
 }
@@ -326,7 +331,7 @@ function lsDialog(head) {
             <div class="rec-result" id="dr${k}"></div>
           </div>
           <div class="tools">
-            ${playBtn(x[1])}
+            ${playBtn(x[1], '', speakerGender(d, x[0]))}
             ${SR ? `<button type="button" class="play" data-mic="${k}" aria-label="Проверить произношение" title="Проверить произношение">${ico('mic')}</button>` : ''}
           </div>
         </div>`).join('')}
@@ -338,7 +343,7 @@ function lsDialog(head) {
       <button type="button" class="btn primary" id="next" style="flex:1">К грамматике ${ico('arrowR')}</button>
     </div>`;
   const allBtn = document.getElementById('all');
-  allBtn.onclick = () => speakSequence(d.map((x) => x[1]), '#lsDlg .phrase.dlg', allBtn, dlgIdle);
+  allBtn.onclick = () => speakSequence(d.map((x) => ({ text: x[1], gender: speakerGender(d, x[0]) })), '#lsDlg .phrase.dlg', allBtn, dlgIdle);
   document.getElementById('tpy').onclick = () => { ls.showPy = !ls.showPy; drawLesson(); };
   document.getElementById('tru').onclick = () => { ls.showRu = !ls.showRu; drawLesson(); };
   app.querySelectorAll('.ru.blur').forEach((el) => { el.onclick = () => el.classList.remove('blur'); });

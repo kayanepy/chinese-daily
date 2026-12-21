@@ -10,6 +10,8 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
   cards: '<rect x="4" y="6" width="13" height="15" rx="2.5"/><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h9A1.5 1.5 0 0 1 20 4.5v12A1.5 1.5 0 0 1 18.5 18H17"/>',
   book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 7h6M9 11h4"/>',
+  bookOpen: '<path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 1 2 17.5v-12Z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5a2.5 2.5 0 0 0 2.5-2.5v-12Z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   layers: '<path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
   grad: '<path d="m2 9 10-5 10 5-10 5-10-5Z"/><path d="M6 11.2V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-4.8"/><path d="M22 9v6"/>',
   pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
@@ -108,14 +110,16 @@ const DEFAULT_STATE = {
   cards: {},          // id -> {due, iv, ef, reps, lapses}
   gram: {},           // gId -> {due, iv, ef, reps, lapses}
   gramMistakes: [],
+  storiesRead: {},    // storyId -> 'YYYY-MM-DD'
   days: {},           // 'YYYY-MM-DD' -> {rev, new}
   settings: {
     newPerDay: 0,
     maxLevel: 4,
     decks: { life: true, phr: true },
-    mode: 'type',     // type | read | listen | speak | mixed
+    mode: 'type',     // type | read | listen | speak | mixed | adaptive
     rate: 0.8,
     voice: '',
+    neuralAudio: true, // живая нейро-озвучка MP3 (с фолбэком на системный TTS)
     autoplay: true,
     showPinyin: true,
     hanziOnly: true,  // ответ только иероглифами (набор на китайской клавиатуре)
@@ -200,10 +204,45 @@ function weekDotsHtml() {
   return `<div class="week-dots" aria-label="Активность за последние 7 дней">${out.join('')}</div>`;
 }
 
-/* ================= Озвучка ================= */
+/* ================= Озвучка (живая нейро-озвучка MP3 + фолбэк на TTS) ================= */
 let voices = [];
 let activeSeq = null;
 let activePlayEl = null;
+let activeAudio = null;
+let seqTimer = null;
+
+function utf8Bytes(str) {
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    const cp = str.codePointAt(i);
+    if (cp > 0xffff) i++;
+    if (cp < 0x80) out.push(cp);
+    else if (cp < 0x800) out.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+    else if (cp < 0x10000) out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+    else out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+  }
+  return out;
+}
+function audioKey(text, gender = 'f') {
+  const clean = String(text).replace(/…/g, '').trim();
+  let h = 0x811c9dc5;
+  for (const b of utf8Bytes(clean)) {
+    h ^= b;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return (gender === 'm' ? 'm_' : 'f_') + h.toString(16).padStart(8, '0');
+}
+function resolveNeuralKey(text, gender = 'f') {
+  if (S.settings.neuralAudio === false || typeof AUDIO_FILES === 'undefined') return null;
+  const k = audioKey(text, gender);
+  if (AUDIO_FILES.has(k)) return k;
+  if (gender === 'm') {
+    const kf = audioKey(text, 'f');
+    if (AUDIO_FILES.has(kf)) return kf;
+  }
+  return null;
+}
+
 function loadVoices() {
   if (!('speechSynthesis' in window)) return;
   voices = speechSynthesis.getVoices().filter((v) => /^zh|cmn/i.test(v.lang));
@@ -230,50 +269,88 @@ function clearSpeechUI() {
   activePlayEl = null;
 }
 function stopSpeech() {
+  clearTimeout(seqTimer); seqTimer = null;
+  if (activeAudio) {
+    try { activeAudio.onended = null; activeAudio.onerror = null; activeAudio.pause(); activeAudio.src = ''; } catch (e) {}
+    activeAudio = null;
+  }
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   clearSpeechUI();
 }
-function speak(text, rate, btn) {
-  if (!('speechSynthesis' in window)) { toast('Браузер не поддерживает озвучку'); return; }
-  if (btn && activePlayEl === btn && speechSynthesis.speaking) { stopSpeech(); return; }
-  stopSpeech();
-  const clean = text.replace(/…/g, '');
+function speakTTS(clean, rate, btn, onEnd) {
+  if (!('speechSynthesis' in window)) {
+    if (!onEnd) toast('Браузер не поддерживает озвучку');
+    if (onEnd) onEnd();
+    return;
+  }
   const u = new SpeechSynthesisUtterance(clean);
   u.lang = 'zh-CN';
   u.rate = rate || S.settings.rate;
   const v = voices.find((x) => x.name === S.settings.voice) || voices[0];
   if (v) u.voice = v;
-  if (btn) {
-    activePlayEl = btn;
-    const row = btn.closest('.phrase');
-    u.onstart = () => { if (activePlayEl === btn) { btn.classList.add('speaking'); if (row) row.classList.add('is-speaking'); } };
-    const done = () => { if (activePlayEl === btn) { btn.classList.remove('speaking'); if (row) row.classList.remove('is-speaking'); activePlayEl = null; } };
-    u.onend = done; u.onerror = done;
-  }
+  const row = btn ? btn.closest('.phrase, .story-line, .chat-msg') : null;
+  u.onstart = () => { if (btn && activePlayEl === btn) { btn.classList.add('speaking'); if (row) row.classList.add('is-speaking'); } };
+  const done = () => {
+    if (btn && activePlayEl === btn) { btn.classList.remove('speaking'); if (row) row.classList.remove('is-speaking'); activePlayEl = null; }
+    if (onEnd) onEnd();
+  };
+  u.onend = done; u.onerror = done;
   speechSynthesis.speak(u);
 }
-function speakSequence(texts, rowSelector, btn, idleHtml) {
-  if (!('speechSynthesis' in window)) { toast('Браузер не поддерживает озвучку'); return; }
+function speak(text, rate, btn, gender = 'f') {
+  const isPlayingBtn = btn && activePlayEl === btn && ((activeAudio && !activeAudio.paused) || ('speechSynthesis' in window && speechSynthesis.speaking));
+  if (isPlayingBtn) { stopSpeech(); return; }
+  stopSpeech();
+  const clean = String(text).replace(/…/g, '').trim();
+  if (!clean) return;
+  const nKey = resolveNeuralKey(clean, gender);
+  if (btn) activePlayEl = btn;
+  if (nKey && typeof Audio !== 'undefined') {
+    const a = new Audio(`audio/${nKey}.mp3`);
+    a.playbackRate = Math.max(0.55, Math.min(1.5, (rate || S.settings.rate) / 0.85));
+    activeAudio = a;
+    const row = btn ? btn.closest('.phrase, .story-line, .chat-msg') : null;
+    const markOn = () => { if (btn && activePlayEl === btn) { btn.classList.add('speaking'); if (row) row.classList.add('is-speaking'); } };
+    const markOff = () => { if (activeAudio === a) activeAudio = null; if (btn && activePlayEl === btn) { btn.classList.remove('speaking'); if (row) row.classList.remove('is-speaking'); activePlayEl = null; } };
+    a.onplay = markOn;
+    a.onended = markOff;
+    a.onerror = () => { if (activeAudio === a) { activeAudio = null; speakTTS(clean, rate, btn); } };
+    const p = a.play();
+    if (p && p.catch) p.catch(() => { if (activeAudio === a) { activeAudio = null; speakTTS(clean, rate, btn); } });
+    return;
+  }
+  speakTTS(clean, rate, btn);
+}
+function speakSequence(items, rowSelector, btn, idleHtml) {
   if (activeSeq && activeSeq.btn === btn) { stopSpeech(); return; }
   stopSpeech();
-  const seq = { btn, idleHtml, cancelled: false };
+  const list = items.map((x) => (typeof x === 'string' ? { text: x, gender: 'f' } : x));
+  if (!list.length) return;
+  const seq = { btn, idleHtml };
   activeSeq = seq;
   if (btn) btn.innerHTML = `${ico('stop', 'fill')} Остановить`;
-  const v = voices.find((x) => x.name === S.settings.voice) || voices[0];
   const rows = rowSelector ? Array.from(app.querySelectorAll(rowSelector)) : [];
-  texts.forEach((t, idx) => {
-    const u = new SpeechSynthesisUtterance(t.replace(/…/g, ''));
-    u.lang = 'zh-CN'; u.rate = S.settings.rate; if (v) u.voice = v;
-    u.onstart = () => {
-      if (activeSeq !== seq) return;
-      rows.forEach((r, j) => r.classList.toggle('is-speaking', j === idx));
-    };
-    if (idx === texts.length - 1) {
-      const done = () => { if (activeSeq === seq) clearSpeechUI(); };
-      u.onend = done; u.onerror = done;
+  const step = (idx) => {
+    if (activeSeq !== seq) return;
+    if (idx >= list.length) { clearSpeechUI(); return; }
+    rows.forEach((r, j) => r.classList.toggle('is-speaking', j === idx));
+    const item = list[idx];
+    const clean = String(item.text).replace(/…/g, '').trim();
+    const next = () => { if (activeSeq === seq) seqTimer = setTimeout(() => step(idx + 1), 260); };
+    const nKey = resolveNeuralKey(clean, item.gender || 'f');
+    if (nKey && typeof Audio !== 'undefined') {
+      const a = new Audio(`audio/${nKey}.mp3`);
+      a.playbackRate = Math.max(0.55, Math.min(1.5, S.settings.rate / 0.85));
+      activeAudio = a;
+      a.onended = () => { if (activeAudio === a) activeAudio = null; next(); };
+      a.onerror = () => { if (activeAudio === a) { activeAudio = null; speakTTS(clean, undefined, null, next); } };
+      const p = a.play();
+      if (p && p.catch) p.catch(() => { if (activeAudio === a) { activeAudio = null; speakTTS(clean, undefined, null, next); } });
+    } else {
+      speakTTS(clean, undefined, null, next);
     }
-    speechSynthesis.speak(u);
-  });
+  };
+  step(0);
 }
 
 /* ================= Распознавание речи ================= */
@@ -338,8 +415,8 @@ const app = document.getElementById('app');
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
-function playBtn(text, cls = '') {
-  return `<button type="button" class="play ${cls}" data-say="${esc(text)}" aria-label="Прослушать">${ico('volume')}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></button>`;
+function playBtn(text, cls = '', gender = '') {
+  return `<button type="button" class="play ${cls}" data-say="${esc(text)}" ${gender ? `data-gender="${gender}"` : ''} aria-label="Прослушать">${ico('volume')}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></button>`;
 }
 function slowBtn(text, label = 'Медленно') {
   return `<button type="button" class="btn sm soft" data-say="${esc(text)}" data-rate="0.5" aria-label="Произнести медленно">${ico('slow')}${label ? ' ' + label : ''}</button>`;
@@ -364,7 +441,7 @@ function toast(msg) {
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-say]');
-  if (b) { e.preventDefault(); speak(b.dataset.say, b.dataset.rate ? +b.dataset.rate : undefined, b); }
+  if (b) { e.preventDefault(); speak(b.dataset.say, b.dataset.rate ? +b.dataset.rate : undefined, b, b.dataset.gender || 'f'); }
 });
 
 /* ================= Интервальное повторение ================= */
@@ -432,6 +509,7 @@ function nextIvLabel(id, g) {
 const routes = {
   '': renderHome,
   learn: renderLearn,
+  stories: renderStories,
   phrases: renderPhrases,
   tones: renderTones,
   grammar: renderGrammar,
@@ -551,6 +629,11 @@ function renderHome() {
       <h2>Практика и справочник</h2>
     </div>
     <div class="sit-grid">
+      <a class="sit" href="#/stories">
+        <span class="sit-badge t-rose">${ico('bookOpen')}</span>
+        <b>Истории</b>
+        <small>${typeof STORIES !== 'undefined' ? STORIES.length : 20} мини-рассказов и чатов, HSK 1–4</small>
+      </a>
       <a class="sit" href="#/phrases">
         <span class="sit-badge t-indigo">${ico('chat')}</span>
         <b>Фразы</b>
@@ -980,6 +1063,8 @@ function dateRowsHtml(dates) {
 function closeModal() {
   const m = document.getElementById('appModal');
   if (m) m.remove();
+  const wp = document.getElementById('wordPop');
+  if (wp) wp.remove();
   document.body.classList.remove('modal-open');
 }
 function openDatesModal(dates, sets) {
@@ -1354,6 +1439,229 @@ document.addEventListener('keydown', (e) => {
   if (location.hash === '#/review/go' && rv && rv.state !== 'ask' && e.key === 'Enter' && !e.target.matches('button,input')) { e.preventDefault(); nextReview(); }
 });
 
+/* ---------- Истории (Graded Readers HSK 1–4) ---------- */
+let storyFilter = 'all';
+let storyView = { showPy: false, showRu: false, peek: {}, ans: {}, word: null };
+let _wordByHz = null;
+function wordByHzMap() {
+  if (_wordByHz) return _wordByHz;
+  _wordByHz = {};
+  ALL_WORDS.forEach((w) => {
+    if (w.deck !== 'phr' && !_wordByHz[w.hz]) _wordByHz[w.hz] = w;
+  });
+  return _wordByHz;
+}
+// Разбивка китайского предложения на кликабельные слова (жадный поиск по словарю 1–4 иероглифа).
+function segmentChinese(text) {
+  const dict = wordByHzMap();
+  const chars = [...text];
+  let out = '';
+  let i = 0;
+  while (i < chars.length) {
+    if (!/[\u4e00-\u9fff]/.test(chars[i])) {
+      out += esc(chars[i++]);
+      continue;
+    }
+    let matched = null;
+    for (let len = Math.min(4, chars.length - i); len >= 1; len--) {
+      const sub = chars.slice(i, i + len).join('');
+      if (dict[sub]) { matched = sub; break; }
+    }
+    if (matched) {
+      out += `<span class="sw known" data-sw="${esc(matched)}">${esc(matched)}</span>`;
+      i += [...matched].length;
+    } else {
+      out += `<span class="sw" data-sw="${esc(chars[i])}">${esc(chars[i])}</span>`;
+      i++;
+    }
+  }
+  return out;
+}
+function renderWordPop(hz) {
+  const existing = document.getElementById('wordPop');
+  if (existing) existing.remove();
+  if (!hz) return;
+  const w = wordByHzMap()[hz];
+  const inCards = w && S.cards[w.id];
+  const pop = document.createElement('div');
+  pop.id = 'wordPop';
+  pop.className = 'word-pop reveal-in';
+  pop.innerHTML = `<div class="wp-main">
+    <div class="wp-hz hz">${esc(hz)}</div>
+    <div class="wp-meta">
+      ${w ? `<div class="py-line">${colorPinyin(w.py)}</div><div class="ru-line">${esc(w.ru)}</div><div class="lvl">${DECKS[w.deck].name}${inCards ? ' · уже в карточках' : ''}</div>`
+        : '<div class="muted small">Иероглиф вне основного списка HSK 1–4</div>'}
+    </div>
+    <div class="wp-acts">
+      ${playBtn(hz, 'sm')}
+      ${w ? `<button type="button" class="btn sm ${inCards ? 'soft' : 'primary'}" id="wpAdd" ${inCards ? 'disabled' : ''}>${inCards ? `${ico('check')} В карточках` : `${ico('plus')} В карточки`}</button>` : ''}
+      <button type="button" class="icon-btn" id="wpClose" aria-label="Закрыть">${ico('x')}</button>
+    </div>
+  </div>`;
+  document.body.appendChild(pop);
+  pop.querySelector('#wpClose').onclick = () => { storyView.word = null; pop.remove(); document.querySelectorAll('.sw.sel').forEach((el) => el.classList.remove('sel')); };
+  const addBtn = pop.querySelector('#wpAdd');
+  if (addBtn && w && !inCards) {
+    addBtn.onclick = () => {
+      grade(w.id, 2);
+      toast(`«${w.hz}» добавлено в карточки`);
+      renderWordPop(hz);
+    };
+  }
+}
+function renderStories(id) {
+  const oldPop = document.getElementById('wordPop');
+  if (oldPop) oldPop.remove();
+  if (typeof STORIES === 'undefined') return;
+  const s = STORIES.find((x) => x.id === id);
+  if (!s) {
+    const readMap = S.storiesRead || {};
+    const readCount = STORIES.filter((x) => readMap[x.id]).length;
+    const list = storyFilter === 'all' ? STORIES : STORIES.filter((x) => String(x.lvl) === storyFilter);
+    app.innerHTML = `<div class="row between" style="margin-bottom:4px">
+        <h1 style="margin:0">Истории</h1>
+        <span class="pill ok tnum">Прочитано ${readCount}/${STORIES.length}</span>
+      </div>
+      <p class="lead">Короткие живые рассказы и переписки WeChat под словарь HSK 1–4. Нажмите на любое слово, чтобы увидеть перевод, послушать и добавить в карточки.</p>
+      <div class="filter-bar" id="sfilt">
+        <button type="button" class="fpill ${storyFilter === 'all' ? 'on' : ''}" data-sf="all">Все · ${STORIES.length}</button>
+        ${[1, 2, 3, 4].map((lv) => {
+          const cnt = STORIES.filter((x) => x.lvl === lv).length;
+          return `<button type="button" class="fpill ${storyFilter === String(lv) ? 'on' : ''}" data-sf="${lv}">HSK ${lv} · ${cnt}</button>`;
+        }).join('')}
+      </div>
+      <div class="story-grid">${list.map((x) => {
+        const done = !!readMap[x.id];
+        return `<a class="story-card ${done ? 'done' : ''}" href="#/stories/${x.id}">
+          <div class="row between" style="gap:6px;margin-bottom:8px">
+            <span class="row" style="gap:6px">
+              <span class="pill ${x.kind === 'chat' ? 'accent' : ''}">${x.kind === 'chat' ? 'WeChat-чат' : 'Рассказ'}</span>
+              <span class="pill">HSK ${x.lvl}</span>
+            </span>
+            ${done ? `<span class="pill ok">${ico('check')} Прочитано</span>` : `<span class="small muted">${esc(x.tag)}</span>`}
+          </div>
+          <div class="hz story-t">${esc(x.zh)}</div>
+          <div class="small muted" style="margin-top:2px">${esc(x.ru)}</div>
+          <div class="small muted tnum" style="margin-top:8px">${x.lines.length} реплик · ${x.qs.length} вопроса</div>
+        </a>`;
+      }).join('')}</div>`;
+    app.querySelectorAll('#sfilt [data-sf]').forEach((b) => { b.onclick = () => { storyFilter = b.dataset.sf; renderStories(); }; });
+    return;
+  }
+
+  if (storyView.curId !== s.id) {
+    storyView = { curId: s.id, showPy: storyView.showPy, showRu: storyView.showRu, peek: {}, ans: {}, word: null };
+  }
+  const idx = STORIES.indexOf(s);
+  const prev = STORIES[idx - 1], nx = STORIES[idx + 1];
+  const isChat = s.kind === 'chat';
+  const playIdle = `${ico('play', 'fill')} Слушать целиком`;
+  const allAnswered = s.qs.every((_, qi) => storyView.ans[qi] !== undefined);
+  const rightQs = s.qs.filter((q, qi) => storyView.ans[qi] === q.ok).length;
+  if (allAnswered && !(S.storiesRead && S.storiesRead[s.id])) {
+    S.storiesRead = S.storiesRead || {};
+    S.storiesRead[s.id] = todayKey();
+    today().rev++;
+    save();
+  }
+  const isRead = !!(S.storiesRead && S.storiesRead[s.id]);
+
+  app.innerHTML = `<div class="row between" style="margin-bottom:6px">
+      <a href="#/stories" class="back-link" style="margin:0">${ico('arrowL')} Все истории</a>
+      <span class="row" style="gap:10px">
+        ${prev ? `<a href="#/stories/${prev.id}" class="small muted" style="text-decoration:none;font-weight:600">‹ Пред.</a>` : ''}
+        ${nx ? `<a href="#/stories/${nx.id}" class="small muted" style="text-decoration:none;font-weight:600">След. ›</a>` : ''}
+      </span>
+    </div>
+    <div class="card">
+      <div class="row between" style="gap:8px;margin-bottom:6px">
+        <span class="eyebrow">HSK ${s.lvl} · ${esc(s.tag)} · ${isChat ? 'WeChat-чат' : 'Мини-рассказ'}</span>
+        ${isRead ? `<span class="pill ok">${ico('check')} Прочитано</span>` : ''}
+      </div>
+      <div class="row" style="gap:10px;margin:4px 0 2px">
+        <h1 style="margin:0"><span class="hz">${esc(s.zh)}</span></h1>
+        ${playBtn(s.zh, 'sm')}
+      </div>
+      <div class="muted small" style="margin-bottom:14px">${esc(s.ru)}</div>
+      <div class="row" style="gap:12px;margin-bottom:16px">
+        <button type="button" class="btn sm primary" id="storyPlayAll">${playIdle}</button>
+        <label class="check compact"><input type="checkbox" id="stPy" ${storyView.showPy ? 'checked' : ''}> пиньинь</label>
+        <label class="check compact"><input type="checkbox" id="stRu" ${storyView.showRu ? 'checked' : ''}> перевод</label>
+      </div>
+      <div class="${isChat ? 'story-chat' : 'story-body'}" id="storyLines">
+        ${s.lines.map((l, li) => {
+          const g = l[3] === 'B' ? 'm' : 'f';
+          const showL = storyView.showRu || storyView.peek[li];
+          if (isChat) {
+            return `<div class="chat-msg ${l[3] === 'B' ? 'me' : 'other'}">
+              <div class="chat-bubble">
+                <div class="hz story-zh">${segmentChinese(l[0])}</div>
+                ${storyView.showPy ? `<div class="py small" style="margin-top:3px">${colorPinyin(l[1])}</div>` : ''}
+                ${showL ? `<div class="small muted" style="margin-top:4px">${esc(l[2])}</div>` : ''}
+                <div class="chat-meta">
+                  ${playBtn(l[0], 'sm', g)}
+                  ${!storyView.showRu ? `<button type="button" class="btn-link-sm" data-peek="${li}">${storyView.peek[li] ? 'скрыть' : 'перевод'}</button>` : ''}
+                </div>
+              </div>
+            </div>`;
+          }
+          return `<div class="story-line">
+            <div class="story-line-main">
+              <div class="hz story-zh">${segmentChinese(l[0])}</div>
+              ${storyView.showPy ? `<div class="py small" style="margin-top:3px">${colorPinyin(l[1])}</div>` : ''}
+              ${showL ? `<div class="small muted" style="margin-top:4px">${esc(l[2])}</div>` : ''}
+            </div>
+            <div class="story-line-acts">
+              ${playBtn(l[0], 'sm', g)}
+              ${!storyView.showRu ? `<button type="button" class="btn-link-sm" data-peek="${li}" title="Показать перевод">${storyView.peek[li] ? '−' : 'RU'}</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+      <p class="muted small" style="margin:14px 0 0">Нажмите на любое китайское слово в тексте, чтобы увидеть перевод, озвучить и добавить в карточки.</p>
+    </div>
+
+    <div class="card">
+      <div class="row between" style="margin-bottom:10px">
+        <h3 style="margin:0">Проверка понимания</h3>
+        ${allAnswered ? `<span class="pill ${rightQs === s.qs.length ? 'ok' : 'accent'} tnum">${rightQs}/${s.qs.length}</span>` : ''}
+      </div>
+      ${s.qs.map((q, qi) => {
+        const chosen = storyView.ans[qi];
+        const doneQ = chosen !== undefined;
+        return `<div class="story-q">
+          <div style="font-weight:620;margin-bottom:8px">${qi + 1}. ${esc(q.q)}</div>
+          <div class="pick-opts">${q.opts.map((o, oi) => `<button type="button" style="font-size:14.5px;padding:10px 14px" class="${doneQ ? (oi === q.ok ? 'right' : oi === chosen ? 'wrong' : '') : ''}" data-sq="${qi}:${oi}" ${doneQ ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>
+        </div>`;
+      }).join('')}
+      ${allAnswered && nx ? `<a class="btn primary big" href="#/stories/${nx.id}" style="margin-top:14px">Следующая история: ${esc(nx.zh)} ${ico('arrowR')}</a>` : ''}
+    </div>`;
+
+  document.getElementById('stPy').onchange = (e) => { storyView.showPy = e.target.checked; renderStories(s.id); };
+  document.getElementById('stRu').onchange = (e) => { storyView.showRu = e.target.checked; renderStories(s.id); };
+  const pa = document.getElementById('storyPlayAll');
+  pa.onclick = () => speakSequence(
+    s.lines.map((l) => ({ text: l[0], gender: l[3] === 'B' ? 'm' : 'f' })),
+    isChat ? '#storyLines .chat-msg' : '#storyLines .story-line',
+    pa, playIdle
+  );
+  app.querySelectorAll('[data-peek]').forEach((b) => {
+    b.onclick = () => { const k = +b.dataset.peek; storyView.peek[k] = !storyView.peek[k]; renderStories(s.id); };
+  });
+  app.querySelectorAll('[data-sq]').forEach((b) => {
+    b.onclick = () => { const [qi, oi] = b.dataset.sq.split(':').map(Number); storyView.ans[qi] = oi; renderStories(s.id); };
+  });
+  app.querySelectorAll('[data-sw]').forEach((el) => {
+    el.onclick = () => {
+      app.querySelectorAll('.sw.sel').forEach((x) => x.classList.remove('sel'));
+      el.classList.add('sel');
+      storyView.word = el.dataset.sw;
+      renderWordPop(el.dataset.sw);
+      speak(el.dataset.sw);
+    };
+  });
+}
+
 /* ---------- Фразы ---------- */
 let phraseView = { hidePy: false, hideRu: false };
 function renderPhrases(id) {
@@ -1648,8 +1956,12 @@ function renderSettings() {
     </div>
 
     <div class="card">
+      <label class="switch-row no-border" style="margin-bottom:14px">
+        <span class="sw-text"><b>Живая нейро-озвучка</b><small>Естественные голоса (Xiaoxiao и Yunxi) для историй, фраз и диалогов; автоматически кэшируются для офлайна.</small></span>
+        <input type="checkbox" id="na" ${st.neuralAudio !== false ? 'checked' : ''}>
+      </label>
       <div class="field">
-        <label class="lbl" for="vc">Голос озвучки</label>
+        <label class="lbl" for="vc">Резервный системный голос (для отдельных слов)</label>
         <div class="row">
           <select id="vc" style="flex:1;min-width:200px">${voices.length ? voices.map((v) => `<option ${v.name === st.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('') : '<option>Китайский голос не найден</option>'}</select>
           <button type="button" class="btn sm soft" data-say="你好，我叫阿尔乔姆。我在学汉语。">${ico('volume')} Проверить</button>
@@ -1680,6 +1992,7 @@ function renderSettings() {
   document.getElementById('ap').onchange = (e) => { st.autoplay = e.target.checked; save(); };
   document.getElementById('ho').onchange = (e) => { st.hanziOnly = e.target.checked; save(); };
   document.getElementById('st').onchange = (e) => { st.strictTones = e.target.checked; save(); };
+  document.getElementById('na').onchange = (e) => { st.neuralAudio = e.target.checked; save(); };
   document.getElementById('vc').onchange = (e) => { st.voice = e.target.value; save(); };
   document.getElementById('rt').oninput = (e) => { st.rate = +e.target.value; document.getElementById('rtv').textContent = st.rate + '×'; save(); };
   document.getElementById('exp').onclick = () => {
