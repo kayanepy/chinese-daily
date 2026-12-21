@@ -36,6 +36,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
   moon: '<path d="M12 3a6.5 6.5 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   keyboard: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   compass: '<circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>',
   /* Ситуации */
   hand: '<path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2a8 8 0 0 1-6.9-4L3.2 14.5a2 2 0 0 1 3.3-2.2L8 14"/>',
@@ -105,6 +106,8 @@ const WORD_BY_ID = Object.fromEntries(ALL_WORDS.map((w) => [w.id, w]));
 const STORE_KEY = 'zh-daily-v1';
 const DEFAULT_STATE = {
   cards: {},          // id -> {due, iv, ef, reps, lapses}
+  gram: {},           // gId -> {due, iv, ef, reps, lapses}
+  gramMistakes: [],
   days: {},           // 'YYYY-MM-DD' -> {rev, new}
   settings: {
     newPerDay: 0,
@@ -117,6 +120,8 @@ const DEFAULT_STATE = {
     showPinyin: true,
     hanziOnly: true,  // ответ только иероглифами (набор на китайской клавиатуре)
     theme: 'auto',    // auto | light | dark
+    gramDiff: 'normal', // normal | hard
+    gramSize: 15,
   },
   tones: { right: 0, total: 0, best: 0 },
 };
@@ -434,10 +439,11 @@ const routes = {
 };
 let lastRoute = null;
 function router() {
+  closeModal();
   const [, page = '', arg] = location.hash.split('/');
   const curTab = page || 'home';
   document.querySelectorAll('[data-tab]').forEach((a) => a.classList.toggle('active', a.dataset.tab === curTab));
-  setFocus((page === 'lessons' || page === 'review') && arg === 'go', page === 'review' ? '#/review' : '#/lessons');
+  setFocus((page === 'lessons' && arg === 'go') || (page === 'review' && (arg === 'go' || arg === 'gram')), page === 'review' ? '#/review' : '#/lessons');
   stopSpeech();
   const routeKey = page + '/' + (arg || '');
   (routes[page] || renderHome)(arg);
@@ -460,6 +466,7 @@ function setFocus(on, exit) {
 /* ---------- Главная ---------- */
 function renderHome() {
   const due = dueCards().length, nw = newCards().length;
+  const dueG = typeof dueGram === 'function' ? dueGram().length : 0;
   const learned = Object.keys(S.cards).length;
   const t = today();
   const h = new Date().getHours();
@@ -510,6 +517,15 @@ function renderHome() {
       </span>
       <span class="go">${ico('chevR')}</span>
     </a>` : `<div class="done-line">${ico('checkCircle')} Карточки на сегодня повторены</div>`}
+
+    ${dueG ? `<a class="card due-card" href="#/review/gsrs">
+      <span class="due-ic gram-ic">${ico('layers')}</span>
+      <span>
+        <b>Грамматика на повторение: ${dueG}</b>
+        <small>конструкции из пройденных уроков · глубокая проверка</small>
+      </span>
+      <span class="go">${ico('chevR')}</span>
+    </a>` : ''}
 
     ${isStandalone() || S.hideInstall ? '' : `<div class="card install-card">
       <button type="button" class="close" id="hideInstall" aria-label="Скрыть">${ico('x')}</button>
@@ -861,22 +877,112 @@ function reviewSets() {
   sets.mistakes = { name: 'Ошибки в повторе', words: (S.mistakes || []).map((id) => WORD_BY_ID[id]).filter(Boolean) };
   return sets;
 }
-let rv = null; // текущая тренировка
+let rv = null; // текущая тренировка слов
+let reviewTab = 'words'; // words | grammar
 function chip(key, set) {
   const n = set.words.length;
   const sm = set.sitId && SIT_META[set.sitId] ? ico(SIT_META[set.sitId].ic) + ' ' : '';
   return `<button type="button" class="chip" data-set="${esc(key)}" ${n ? '' : 'disabled'}>${sm}${esc(set.name)} <b>${n}</b></button>`;
 }
+function gChip(key, name, count) {
+  return `<button type="button" class="chip" data-gset="${esc(key)}" ${count ? '' : 'disabled'}>${esc(name)} <b>${count}</b></button>`;
+}
+function reviewDates(sets) {
+  return Object.keys(S.days).sort().reverse().map((k) => {
+    const ns = sets['new:' + k], ss = sets['seen:' + k];
+    if (!ns && !ss) return null;
+    return {
+      key: k, label: dayLabel(k),
+      newKey: ns ? 'new:' + k : null, newN: ns ? ns.words.length : 0,
+      seenKey: ss ? 'seen:' + k : null, seenN: ss ? ss.words.length : 0,
+    };
+  }).filter(Boolean);
+}
+function dateRowsHtml(dates) {
+  return dates.map((d) => `<div class="date-row">
+    <span class="date-lbl">${esc(d.label)}</span>
+    <span class="date-acts">
+      ${d.newKey ? `<button type="button" class="date-btn" data-set="${esc(d.newKey)}">Новые <b>${d.newN}</b></button>` : ''}
+      ${d.seenKey ? `<button type="button" class="date-btn" data-set="${esc(d.seenKey)}">Всё <b>${d.seenN}</b></button>` : ''}
+    </span>
+  </div>`).join('');
+}
+function closeModal() {
+  const m = document.getElementById('appModal');
+  if (m) m.remove();
+  document.body.classList.remove('modal-open');
+}
+function openDatesModal(dates, sets) {
+  closeModal();
+  const wrap = document.createElement('div');
+  wrap.id = 'appModal';
+  wrap.className = 'modal-backdrop';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-modal', 'true');
+  wrap.setAttribute('aria-label', 'Повтор по датам');
+  wrap.innerHTML = `<div class="modal-card">
+    <div class="modal-head">
+      <div><b>Повтор по датам</b><span class="muted small tnum" style="margin-left:8px">${dates.length}</span></div>
+      <button type="button" class="icon-btn" id="closeModal" aria-label="Закрыть">${ico('x')}</button>
+    </div>
+    ${dates.length > 7 ? `<div class="modal-search"><input class="search" id="dateFilter" type="search" placeholder="Фильтр: май, вчера, 15…" autocomplete="off"></div>` : ''}
+    <div class="modal-body" id="modalDates">${dateRowsHtml(dates)}</div>
+  </div>`;
+  document.body.appendChild(wrap);
+  document.body.classList.add('modal-open');
+  const bind = () => {
+    wrap.querySelectorAll('[data-set]').forEach((b) => {
+      b.onclick = () => { closeModal(); startReview(sets[b.dataset.set]); };
+    });
+  };
+  bind();
+  wrap.querySelector('#closeModal').onclick = closeModal;
+  wrap.onclick = (e) => { if (e.target === wrap) closeModal(); };
+  const df = wrap.querySelector('#dateFilter');
+  if (df) {
+    df.oninput = () => {
+      const q = df.value.trim().toLowerCase();
+      const filtered = !q ? dates : dates.filter((d) => d.label.toLowerCase().includes(q) || d.key.includes(q));
+      wrap.querySelector('#modalDates').innerHTML = dateRowsHtml(filtered) || '<p class="muted small" style="padding:16px 0;text-align:center">Дат не найдено</p>';
+      bind();
+    };
+  }
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('appModal')) closeModal(); });
+
 function renderReview(arg) {
   if (arg === 'go' && rv) return drawReviewCard();
+  if (arg === 'gram' && typeof renderGramSession === 'function' && grv) return renderGramSession();
+  if (arg === 'gsrs' && typeof dueGram === 'function') {
+    const dg = dueGram();
+    reviewTab = 'grammar';
+    if (dg.length) {
+      startGramDrill({ name: 'Грамматика на повторение', topics: dg, srsMode: true, size: Math.min(20, Math.max(8, dg.length * 2)) });
+      return;
+    }
+  }
+  if (arg === 'g') reviewTab = 'grammar';
+  const dueG = typeof dueGram === 'function' ? dueGram().length : 0;
+  const tabBar = `<div class="seg review-tabs" id="rvTab">
+    <button type="button" data-rt="words" class="${reviewTab === 'words' ? 'on' : ''}">${ico('pen')} Слова</button>
+    <button type="button" data-rt="grammar" class="${reviewTab === 'grammar' ? 'on' : ''}">${ico('layers')} Грамматика${dueG ? ` <span class="tab-dot">${dueG}</span>` : ''}</button>
+  </div>`;
+
+  if (reviewTab === 'grammar' && typeof gramTopics === 'function') {
+    renderGrammarReviewHub(tabBar);
+    return;
+  }
+
   const sets = reviewSets();
   const size = S.settings.reviewSize ?? 20;
-  const dayKeys = Object.keys(sets).filter((k) => k.startsWith('new:') || k.startsWith('seen:')).slice(0, 28);
+  const dates = reviewDates(sets);
+  const topDates = dates.slice(0, 5);
+  const restDates = dates.length - topDates.length;
   const inputDesc = S.settings.hanziOnly
     ? 'иероглифами на китайской клавиатуре (пиньинь можно включить в <a href="#/settings">настройках</a>)'
     : 'иероглифами или пиньинем (<b>nihao</b>, <b>ni3hao3</b>)';
-  app.innerHTML = `<h1>Повтор</h1>
-    <p class="lead">Свободная тренировка: появляется слово по-русски, вы вводите его по-китайски — ${inputDesc}. Ошибки попадают в «Ошибки в повторе», а начатые слова — в ближайшее основное повторение.</p>
+  app.innerHTML = `<div class="row between" style="margin-bottom:8px"><h1 style="margin:0">Повтор</h1>${tabBar}</div>
+    <p class="lead">Свободная тренировка слов: появляется слово по-русски, вы вводите его по-китайски — ${inputDesc}. Ошибки попадают в «Ошибки в повторе», а начатые слова — в ближайшее основное повторение.</p>
     <div class="row" style="margin-bottom:6px">
       <span class="small muted" style="font-weight:600">Слов за раз:</span>
       <div class="seg" id="rsize">${[10, 20, 50, 0].map((n) => `<button type="button" data-n="${n}" class="${size === n ? 'on' : ''}">${n || 'Все'}</button>`).join('')}</div>
@@ -885,19 +991,121 @@ function renderReview(arg) {
     <div class="chips">${['mistakes', 'hard', 'week', 'started'].map((k) => chip(k, sets[k])).join('')}</div>
     <h2>По урокам</h2>
     <div class="card">${lessonReviewBox(sets)}</div>
-    <h2>По дням</h2>
-    ${dayKeys.length ? `<div class="chips">${dayKeys.map((k) => chip(k, sets[k])).join('')}</div>` : '<p class="muted small">Здесь появятся дни занятий, как только вы пройдёте первые уроки или карточки во вкладке «Карточки».</p>'}
+    <div class="sec-head"><h2>По дням</h2>${dates.length ? `<span class="sec-meta">${dates.length} ${dates.length === 1 ? 'день' : dates.length < 5 ? 'дня' : 'дней'}</span>` : ''}</div>
+    ${topDates.length ? `<div class="card flush">${dateRowsHtml(topDates)}</div>
+      ${restDates > 0 ? `<button type="button" class="btn soft" id="allDatesBtn" style="width:100%;margin-top:-4px">${ico('calendar')} Все даты (ещё ${restDates})</button>` : ''}`
+      : '<p class="muted small">Здесь появятся дни занятий, как только вы пройдёте первые уроки или карточки во вкладке «Карточки».</p>'}
     <h2>По уровням</h2>
     <div class="chips">${[...HSK_DECKS, 'life'].flatMap((k) => [chip('started:' + k, sets['started:' + k]), chip('all:' + k, sets['all:' + k])]).join('')}</div>
     <h2>По ситуациям (фразы)</h2>
     <div class="chips">${SITUATIONS.map((s) => chip('sit:' + s.id, sets['sit:' + s.id])).join('')}</div>`;
+  app.querySelectorAll('#rvTab [data-rt]').forEach((b) => { b.onclick = () => { reviewTab = b.dataset.rt; renderReview(); }; });
   app.querySelectorAll('#rsize [data-n]').forEach((b) => { b.onclick = () => { S.settings.reviewSize = +b.dataset.n; save(); renderReview(); }; });
   app.querySelectorAll('[data-set]').forEach((b) => { b.onclick = () => startReview(sets[b.dataset.set]); });
+  const ad = document.getElementById('allDatesBtn');
+  if (ad) ad.onclick = () => openDatesModal(dates, sets);
   const lsel = document.getElementById('lsel');
   if (lsel) {
     const lgo = document.getElementById('lgo');
     lsel.onchange = () => { try { localStorage.setItem('zh-review-lesson', lsel.value); } catch (e) { /* нет хранилища */ } };
     lgo.onclick = () => startReview(sets[lsel.value]);
+  }
+}
+
+function renderGrammarReviewHub(tabBar) {
+  const all = gramTopics();
+  const due = dueGram();
+  const started = startedGram();
+  const diff = S.settings.gramDiff || 'normal';
+  const size = S.settings.gramSize ?? 15;
+  const gsets = {};
+  gsets.mistakes = { name: 'Ошибки по грамматике', topics: (S.gramMistakes || []).map(gramById).filter(Boolean) };
+  gsets.hard = { name: 'Трудные темы', topics: started.filter((g) => S.gram[g.id] && (S.gram[g.id].lapses > 0 || S.gram[g.id].ef < 2.3)) };
+  gsets.started = { name: 'Все пройденные темы', topics: started };
+  gsets.traps = { name: 'Классические ловушки', topics: all.filter((g) => g.lvl <= S.settings.maxLevel && g.pool.some((e) => makeGramTrap(e, g))) };
+  [1, 2, 3, 4].forEach((lv) => {
+    gsets['gst:' + lv] = { name: `HSK ${lv}: пройденные`, topics: started.filter((g) => g.lvl === lv) };
+    gsets['gall:' + lv] = { name: `HSK ${lv}: вся грамматика`, topics: all.filter((g) => g.lvl === lv) };
+  });
+  GRAM_CATS.forEach((cat) => {
+    gsets['cat:' + cat.id] = { name: cat.name, topics: all.filter((g) => g.cat === cat.id) };
+  });
+  const c = course();
+  const opened = c.filter((L) => lessonState(L) || L.ids.some((id) => S.cards[id]));
+  const recent = [...opened].sort((a, b) => ((lessonState(b) || {}).date || '').localeCompare((lessonState(a) || {}).date || '')).slice(0, 4);
+  let saved = null; try { saved = localStorage.getItem('zh-review-glesson'); } catch (e) { /* нет хранилища */ }
+  const curKey = c.some((L) => L.key === saved) ? saved : (recent[0] || nextLesson()).key;
+  const opt = (L) => `<option value="${L.key}" ${L.key === curKey ? 'selected' : ''}>${lessonState(L) ? '✓' : '○'} ${esc(lessonName(L))} · ${esc(L.zh)} (${L.gram.length} тем)</option>`;
+  const groups = [1, 2, 3, 4].map((lv) => `<optgroup label="HSK ${lv}">${c.filter((L) => L.lvl === lv).map(opt).join('')}</optgroup>`).join('');
+
+  app.innerHTML = `<div class="row between" style="margin-bottom:8px"><h1 style="margin:0">Повтор</h1>${tabBar}</div>
+    <p class="lead">Глубокая отработка грамматики: умные пропуски с похожими конструкциями, парные союзы, поиск калек с русского, активный ввод конструкции, порядок слов с лишним словом и перевод предложений.</p>
+
+    ${due.length ? `<button type="button" class="card due-card due-btn" id="dueGramGo">
+      <span class="due-ic gram-ic">${ico('layers')}</span>
+      <span style="text-align:left">
+        <b>Повторить грамматику: ${due.length} ${due.length === 1 ? 'тема' : due.length < 5 ? 'темы' : 'тем'}</b>
+        <small>интервальное повторение по пройденным урокам</small>
+      </span>
+      <span class="go">${ico('chevR')}</span>
+    </button>` : started.length
+      ? `<div class="done-line">${ico('checkCircle')} Грамматика на сегодня повторена · изучено тем: ${started.length}</div>`
+      : `<div class="card soft small muted" style="margin-bottom:14px">Темы грамматики автоматически попадают в интервальное повторение после прохождения уроков — но тренировать любой уровень и категорию можно уже сейчас.</div>`}
+
+    <div class="card">
+      <div class="row between" style="gap:12px;margin-bottom:10px">
+        <span class="small muted" style="font-weight:600">Сложность:</span>
+        <div class="seg" id="gdiff">
+          <button type="button" data-d="normal" class="${diff === 'normal' ? 'on' : ''}">Обычная</button>
+          <button type="button" data-d="hard" class="${diff === 'hard' ? 'on' : ''}">Глубокая</button>
+        </div>
+      </div>
+      <div class="row between" style="gap:12px">
+        <span class="small muted" style="font-weight:600">Заданий за раз:</span>
+        <div class="seg" id="gsize">${[8, 15, 25, 0].map((n) => `<button type="button" data-n="${n}" class="${size === n ? 'on' : ''}">${n || 'Все'}</button>`).join('')}</div>
+      </div>
+      <p class="muted small" style="margin:10px 0 0">${diff === 'hard' ? '<b>Глубокая:</b> максимум активного ввода (вписывание конструкций, перевод предложений целиком, порядок слов с лишним словом и поиск ошибок).' : '<b>Обычная:</b> баланс узнавания (парные союзы, поиск ошибок, похожие конструкции) и активной практики (ввод конструкции, порядок слов).'}</p>
+    </div>
+
+    <h2>Особые</h2>
+    <div class="chips">${['mistakes', 'hard', 'started', 'traps'].map((k) => gChip(k, gsets[k].name, gsets[k].topics.length)).join('')}</div>
+
+    <h2>По урокам</h2>
+    <div class="card">
+      ${recent.length ? `<div class="chips" style="margin-bottom:10px">${recent.map((L) => `<button type="button" class="chip" data-gl="${esc(L.key)}">HSK${L.lvl} · ${L.num}${L.part ? '.' + L.part : ''} ${esc(L.zh)} <b>${L.gram.length}</b></button>`).join('')}</div>` : ''}
+      <div class="row lesson-pick" style="margin-top:0"><select id="glsel" aria-label="Урок">${groups}</select><button type="button" class="btn primary" id="glgo">Тренировать урок</button></div>
+    </div>
+
+    <h2>По уровням</h2>
+    <div class="chips">${[1, 2, 3, 4].flatMap((lv) => [gChip('gst:' + lv, gsets['gst:' + lv].name, gsets['gst:' + lv].topics.length), gChip('gall:' + lv, gsets['gall:' + lv].name, gsets['gall:' + lv].topics.length)]).join('')}</div>
+
+    <h2>По категориям</h2>
+    <div class="chips">${GRAM_CATS.map((cat) => gChip('cat:' + cat.id, cat.name, gsets['cat:' + cat.id].topics.length)).join('')}</div>`;
+
+  app.querySelectorAll('#rvTab [data-rt]').forEach((b) => { b.onclick = () => { reviewTab = b.dataset.rt; renderReview(); }; });
+  const dgBtn = document.getElementById('dueGramGo');
+  if (dgBtn) dgBtn.onclick = () => startGramDrill({ name: 'Грамматика на повторение', topics: due, srsMode: true, size: size || 20 });
+  app.querySelectorAll('#gdiff [data-d]').forEach((b) => { b.onclick = () => { S.settings.gramDiff = b.dataset.d; save(); renderReview(); }; });
+  app.querySelectorAll('#gsize [data-n]').forEach((b) => { b.onclick = () => { S.settings.gramSize = +b.dataset.n; save(); renderReview(); }; });
+  app.querySelectorAll('[data-gset]').forEach((b) => {
+    b.onclick = () => {
+      const gs = gsets[b.dataset.gset];
+      startGramDrill({ name: gs.name, topics: gs.topics });
+    };
+  });
+  app.querySelectorAll('[data-gl]').forEach((b) => {
+    b.onclick = () => {
+      const L = c.find((x) => x.key === b.dataset.gl);
+      if (L) startGramDrill({ name: `Грамматика · ${lessonName(L)}`, topics: all.filter((g) => g.lessonKey === L.key), size: 0 });
+    };
+  });
+  const glsel = document.getElementById('glsel');
+  if (glsel) {
+    glsel.onchange = () => { try { localStorage.setItem('zh-review-glesson', glsel.value); } catch (e) {} };
+    document.getElementById('glgo').onclick = () => {
+      const L = c.find((x) => x.key === glsel.value);
+      if (L) startGramDrill({ name: `Грамматика · ${lessonName(L)}`, topics: all.filter((g) => g.lessonKey === L.key), size: 0 });
+    };
   }
 }
 function lessonReviewBox(sets) {
@@ -1186,10 +1394,17 @@ function renderGrammar() {
         <div class="inner">
           <p style="margin:12px 0 8px;color:var(--text-2)">${g.text}</p>
           ${g.ex.map((e) => `<div class="phrase"><div class="body"><div class="hz">${esc(e[0])}</div><div class="py">${colorPinyin(e[1])}</div><div class="ru">${esc(e[2])}</div></div><div class="tools">${playBtn(e[0])}</div></div>`).join('')}
+          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)"><button type="button" class="btn sm soft" data-gdrill="${g.idx - 1}">${ico('layers')} Тренировать тему ${ico('arrowR')}</button></div>
         </div>
       </details>`;
     }).join('')).join('')}`;
   app.querySelectorAll('#gfilt [data-gf]').forEach((b) => { b.onclick = () => { gramFilter = b.dataset.gf; renderGrammar(); }; });
+  app.querySelectorAll('[data-gdrill]').forEach((b) => {
+    b.onclick = () => {
+      const g = ALL_GRAMMAR[+b.dataset.gdrill];
+      if (g && typeof topicsForRefGrammar === 'function') startGramDrill({ name: g.title, topics: topicsForRefGrammar(g), size: 10 });
+    };
+  });
 }
 
 /* ---------- Словарь ---------- */
@@ -1279,6 +1494,11 @@ function renderSettings() {
         <div class="seg" id="mode">${[['type', 'Пишу ответ'], ['mixed', 'Смешанный'], ['read', 'Читаю'], ['listen', 'Слушаю'], ['speak', 'Говорю']].map(([k, n]) => `<button type="button" data-m="${k}" class="${st.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
         <p class="hint-sub">«Пишу ответ»: русское слово → вводите по-китайски → озвучка и пример, оценка ставится сама. «Смешанный»: новые слова показываются с иероглифом, затем чередуются аудирование и речь.</p>
       </div>
+      <div class="field">
+        <label class="lbl">Сложность грамматики (домашка и повтор)</label>
+        <div class="seg" id="gdiffSet">${[['normal', 'Обычная'], ['hard', 'Глубокая']].map(([k, n]) => `<button type="button" data-gd="${k}" class="${(st.gramDiff || 'normal') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <p class="hint-sub">В «Глубокой» больше активного ввода: вписывание конструкций, перевод предложений целиком и порядок слов с лишним словом.</p>
+      </div>
       <label class="switch-row">
         <span class="sw-text"><b>Показывать пиньинь сразу</b><small>В режиме чтения карточек</small></span>
         <input type="checkbox" id="sp" ${st.showPinyin ? 'checked' : ''}>
@@ -1321,6 +1541,7 @@ function renderSettings() {
   document.getElementById('ml').onchange = (e) => { st.maxLevel = +e.target.value; session = null; save(); updateSideBadge(); };
   document.getElementById('np').onchange = (e) => { st.newPerDay = Math.max(0, Math.min(100, +e.target.value || 0)); session = null; save(); updateSideBadge(); };
   app.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { st.mode = b.dataset.m; save(); renderSettings(); }; });
+  app.querySelectorAll('#gdiffSet [data-gd]').forEach((b) => { b.onclick = () => { st.gramDiff = b.dataset.gd; save(); renderSettings(); }; });
   document.getElementById('sp').onchange = (e) => { st.showPinyin = e.target.checked; save(); };
   document.getElementById('ap').onchange = (e) => { st.autoplay = e.target.checked; save(); };
   document.getElementById('ho').onchange = (e) => { st.hanziOnly = e.target.checked; save(); };
@@ -1366,5 +1587,17 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#hideInstall')) { S.hideInstall = true; save(); e.target.closest('.install-card').remove(); return; }
   if (e.target.closest('#installBtn') && installPrompt) { installPrompt.prompt(); installPrompt.userChoice.finally(() => { installPrompt = null; router(); }); }
 });
+
+if (!S.gramMigrated && S.course && Object.keys(S.course).length && typeof gramTopics === 'function') {
+  S.gram = S.gram || {};
+  const now = Date.now();
+  Object.keys(S.course).forEach((key) => {
+    gramTopics().filter((g) => g.lessonKey === key).forEach((g) => {
+      if (!S.gram[g.id]) S.gram[g.id] = { iv: 1, ef: 2.5, reps: 1, lapses: 0, due: now, added: S.course[key].date || todayKey(), last: S.course[key].date || todayKey() };
+    });
+  });
+  S.gramMigrated = true;
+  save();
+}
 
 router();

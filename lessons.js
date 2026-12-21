@@ -150,7 +150,10 @@ function renderLessonInfo(n) {
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:16px">
         ${gaps ? `<a class="btn primary big" href="#/lessons/f${L.n}">${ico('wrench')} Доделать: ${gapsLabel(gaps)}</a>` : ''}
         <a class="btn ${gaps ? '' : 'primary'} big" href="#/lessons/${L.n}">${st ? 'Пройти ещё раз' : 'Начать урок'} ${ico('arrowR')}</a>
-        <button type="button" class="btn soft" id="rvl" style="width:100%">${ico('repeat')} Повторить слова этого урока</button>
+        <div class="grid grid-2" style="gap:8px">
+          <button type="button" class="btn soft" id="rvl">${ico('repeat')} Повторить слова</button>
+          <button type="button" class="btn soft" id="gvl">${ico('layers')} Грамматика урока</button>
+        </div>
       </div>
     </div>
 
@@ -198,6 +201,7 @@ function renderLessonInfo(n) {
   const allBtn = document.getElementById('all');
   allBtn.onclick = () => speakSequence(L.dlg.map((x) => x[1]), '#infoDlg .phrase.dlg', allBtn, dlgIdle);
   document.getElementById('rvl').onclick = () => startReview({ name: `${lessonName(L)} · ${L.zh}`, words });
+  document.getElementById('gvl').onclick = () => startGramDrill({ name: `Грамматика · ${lessonName(L)}`, topics: gramTopics().filter((g) => g.lessonKey === L.key), size: 0 });
 }
 
 /* ---------- Доделать урок: только то, что не получилось ---------- */
@@ -217,10 +221,10 @@ function setupFix() {
     q = (S.mistakes || []).filter((id) => L.ids.includes(id)).slice(0, g.q);
     q = [...q, ...shuffle(L.ids.filter((id) => !q.includes(id)))].slice(0, g.q);
   }
-  const hw = fx.hw ? fx.hw.map((t) => ({ ...t, picked: [], pool: null, chosen: undefined, played: false })) : makeHomework(L).slice(0, g.h);
+  const hw = fx.hw ? fx.hw.map((t) => ({ ...t, picked: [], pool: null, chosen: undefined, played: false, tries: 0, lastInput: '', showHint: false, showRule: false })) : makeHomework(L).slice(0, g.h);
   Object.assign(ls, { fix: { qa: frac(st.quiz)[0], qb: frac(st.quiz)[1], ha: frac(st.hw)[0], hb: frac(st.hw)[1] }, quiz: shuffle(q), hw, step: q.length ? STEP.quiz : STEP.hw });
 }
-function cleanTask(t) { const { picked, pool, chosen, played, ...rest } = t; return rest; }
+function cleanTask(t) { const { picked, pool, chosen, played, tries, lastInput, showHint, showRule, ...rest } = t; return rest; }
 
 /* ---------- Прохождение урока ---------- */
 let ls = null;
@@ -544,11 +548,21 @@ function makeHomework(L) {
   const used = new Set();
   const take = (arr, n, fn) => { const out = []; for (const e of shuffle([...arr])) { if (out.length >= n) break; if (used.has(e[0])) continue; const t = fn(e); if (t) { used.add(e[0]); out.push(t); } } return out; };
   const tasks = [];
+  // 1) Аудирование по диалогу (2)
   tasks.push(...take(L.dlg.map((d) => d.slice(1)), 2, (e) => {
     const others = shuffle(sents.filter((x) => x[2] !== e[2])).slice(0, 2);
     if (others.length < 2) return null;
     return { type: 'listen', ex: e, opts: shuffle([e, ...others]) };
   }));
+  // 2) Глубокая отработка каждой грамматической темы урока (2–3 разноформатных задания на тему:
+  //    парные союзы, найди ошибку, умный пропуск, активный ввод конструкции, порядок слов с ловушкой, перевод)
+  const diff = (S.settings && S.settings.gramDiff) || 'normal';
+  const topics = gramTopics().filter((g) => g.lessonKey === L.key);
+  const perTopic = topics.length <= 2 ? 4 : 3;
+  topics.forEach((tp) => {
+    tasks.push(...makeTopicTasks(tp, { diff, count: perTopic, used }));
+  });
+  // 3) Слово урока в контексте (2)
   const lw = L.ids.map((id) => WORD_BY_ID[id]).filter((w) => !/[…]/.test(w.hz));
   tasks.push(...take(sents, 2, (e) => {
     const ch = chunkSentence(e) || [];
@@ -556,25 +570,23 @@ function makeHomework(L) {
     if (!w) return null;
     const opts = shuffle([w.hz, ...shuffle(lw.filter((x) => x !== w && !e[0].includes(x.hz))).slice(0, 3).map((x) => x.hz)]);
     if (opts.length < 3) return null;
-    return { type: 'gap', ex: e, key: w.hz, text: e[0].replace(w.hz, '＿＿'), opts, title: 'Выберите подходящее слово' };
+    return { type: 'gap', ex: e, key: w.hz, text: e[0].replace(w.hz, '＿＿'), opts, title: 'Выберите подходящее слово урока' };
   }));
-  const keys = [...new Set(COURSE.filter((x) => x.lvl <= L.lvl).flatMap((x) => x.gram.map((g) => g.k)).filter(Boolean))];
-  L.gram.filter((g) => g.k).forEach((g) => {
-    tasks.push(...take(g.ex, 1, (e) => {
-      if (!e[0].includes(g.k)) return null;
-      const opts = shuffle([g.k, ...shuffle(keys.filter((k) => k !== g.k && !e[0].includes(k) && !g.k.includes(k) && !k.includes(g.k))).slice(0, 3)]);
-      return { type: 'gap', ex: e, key: g.k, text: e[0].replace(g.k, '＿＿'), opts, title: `Грамматика: ${g.t}` };
+  // 4) Дополнительный порядок слов, если тем мало
+  if (tasks.filter((x) => x.type === 'order').length < 2) {
+    tasks.push(...take(sents, 1, (e) => {
+      const ch = chunkSentence(e);
+      if (!ch || ch.length < 3 || ch.length > 9) return null;
+      return { type: 'order', ex: e, chunks: ch, trap: null, picked: [] };
     }));
-  });
-  tasks.push(...take(sents, 2, (e) => {
-    const ch = chunkSentence(e);
-    if (!ch || ch.length < 3 || ch.length > 9) return null;
-    return { type: 'order', ex: e, chunks: ch, picked: [] };
-  }));
-  tasks.push(...take(sents, 1, (e) => {
-    const others = shuffle([...sents, ...levelSents].filter((x) => x[0] !== e[0])).slice(0, 2);
-    return { type: 'pick', ex: e, opts: shuffle([e, ...others]) };
-  }));
+  }
+  // 5) Перевод-выбор из диалога, если заданий ещё мало
+  if (tasks.length < 8) {
+    tasks.push(...take(sents, 1, (e) => {
+      const others = shuffle([...sents, ...levelSents].filter((x) => x[0] !== e[0])).slice(0, 2);
+      return { type: 'pick', ex: e, opts: shuffle([e, ...others]) };
+    }));
+  }
   return tasks;
 }
 function lsHomework(head) {
@@ -582,53 +594,39 @@ function lsHomework(head) {
   if (!t) return goStep(STEP.done);
   const answered = ls.hwState !== null;
   const pct = Math.round((ls.i / Math.max(1, ls.hw.length)) * 100);
-  let body = '';
-  if (t.type === 'order') {
-    if (!t.pool) t.pool = shuffle(t.chunks.map((c, i) => ({ c, i })));
-    body = `<div class="eyebrow">Порядок слов</div>
-      <div style="font-size:17px;font-weight:620;margin:6px 0 4px">«${esc(t.ex[2])}»</div>
-      <div class="build">${t.picked.map((p, j) => `<button type="button" class="tok on ${answered && !ls.hwState ? (p.c === t.chunks[j] ? 'right' : 'wrong') : ''}" data-un="${j}" ${answered ? 'disabled' : ''}>${esc(p.c)}</button>`).join('') || '<span class="muted small">Нажимайте на слова ниже, чтобы собрать фразу</span>'}</div>
-      <div class="build pool">${t.pool.map((p, j) => t.picked.includes(p) ? '' : `<button type="button" class="tok" data-pk="${j}" ${answered ? 'disabled' : ''}>${esc(p.c)}</button>`).join('')}</div>`;
-  } else if (t.type === 'gap') {
-    const gapHtml = esc(t.text).replace(/＿＿/, `<span class="gap-blank">${answered ? esc(t.key) : '&nbsp;'}</span>`);
-    body = `<div class="eyebrow">${esc(t.title)}</div>
-      <div class="hz gap-sent">${gapHtml}</div>
-      <div class="muted small" style="text-align:center;margin-bottom:14px">${esc(t.ex[2])}</div>
-      <div class="tones-opts">${t.opts.map((o) => `<button type="button" class="hz ${answered ? (o === t.key ? 'right' : o === t.chosen ? 'wrong' : '') : ''}" data-gap="${esc(o)}" ${answered ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>`;
-  } else if (t.type === 'listen') {
-    body = `<div class="eyebrow" style="text-align:center">Аудирование</div>
-      <div class="muted small" style="text-align:center;margin-top:4px">Послушайте фразу и выберите перевод</div>
-      <div class="row center" style="margin:14px 0 16px">${playBtn(t.ex[0], 'big')}${slowBtn(t.ex[0])}</div>
-      <div class="pick-opts">${t.opts.map((o, j) => `<button type="button" class="${answered ? (o === t.ex ? 'right' : j === t.chosen ? 'wrong' : '') : ''}" style="font-size:15.5px;font-weight:520" data-pick="${j}" ${answered ? 'disabled' : ''}>${esc(o[2])}</button>`).join('')}</div>`;
-  } else {
-    body = `<div class="eyebrow">Перевод</div>
-      <div style="font-size:21px;font-weight:700;letter-spacing:-0.02em;margin:8px 0 14px">${esc(t.ex[2])}</div>
-      <div class="pick-opts">${t.opts.map((o, j) => `<button type="button" class="hz ${answered ? (o === t.ex ? 'right' : j === t.chosen ? 'wrong' : '') : ''}" data-pick="${j}" ${answered ? 'disabled' : ''}>${esc(o[0])}</button>`).join('')}</div>`;
-  }
-  const solution = answered ? `<div class="example reveal-in" style="margin-top:16px">
-    <div style="margin-bottom:8px"><span class="answer ${ls.hwState ? 'ok' : 'err'}">${ls.hwState ? `${ico('check')} Верно!` : `${ico('x')} Правильно так`}</span>${!ls.hwState && t.type === 'order' ? ' <span class="small muted">Красным — слова не на своём месте</span>' : ''}</div>
-    <div class="row" style="gap:12px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><div class="hz" style="font-size:21px">${esc(t.ex[0])}</div><div class="py small">${colorPinyin(t.ex[1])}</div><div class="small muted">${esc(t.ex[2])}</div></div>${playBtn(t.ex[0])}</div>
-  </div>` : '';
+  const { cardHtml, actionsHtml } = renderGramTaskCard(t, ls.hwState);
   app.innerHTML = `${head}
     <div class="row between" style="margin-bottom:6px"><span class="muted small">Задание</span><span class="muted small tnum">${ls.i + 1} из ${ls.hw.length}</span></div>
     <div class="progress"><div style="width:${pct}%"></div></div>
-    <div class="card">${body}${solution}</div>
-    <div class="row actions">${answered ? `<button type="button" class="btn primary big" id="next">Дальше ${ico('arrowR')}</button>`
-      : t.type === 'order' ? `<button type="button" class="btn soft" id="reset">Сбросить</button><button type="button" class="btn primary" id="checkOrder" style="flex:1" ${t.picked.length === t.chunks.length ? '' : 'disabled'}>Проверить</button>` : ''}</div>`;
-  if (t.type === 'listen' && !answered && !t.played) { t.played = true; speak(t.ex[0]); }
-  const finish = (ok, your) => {
-    ls.hwState = ok; if (ok) ls.hwRight++;
-    else ls.hwFailed.push(cleanTask(t));
-    if (!ok) ls.errLog.push({ what: { order: 'Порядок слов', gap: 'Пропуск', listen: 'Аудирование', pick: 'Перевод' }[t.type], your, right: t.type === 'listen' ? t.ex[2] : t.ex[0], py: t.type === 'listen' ? '' : t.ex[1], ru: t.type === 'listen' ? t.ex[0] : '', diff: t.type === 'gap', toks: t.type === 'order' ? t.picked.map((p) => p.c) : null, chunks: t.chunks });
-    drawLesson(); speak(t.ex[0]);
-  };
-  app.querySelectorAll('[data-pk]').forEach((b) => { b.onclick = () => { t.picked.push(t.pool[+b.dataset.pk]); drawLesson(); }; });
-  app.querySelectorAll('[data-un]').forEach((b) => { b.onclick = () => { t.picked.splice(+b.dataset.un, 1); drawLesson(); }; });
-  const rs = document.getElementById('reset'); if (rs) rs.onclick = () => { t.picked = []; drawLesson(); };
-  const co = document.getElementById('checkOrder'); if (co) co.onclick = () => finish(t.picked.map((p) => p.c).join('') === t.chunks.join(''), t.picked.map((p) => p.c).join(''));
-  app.querySelectorAll('[data-gap]').forEach((b) => { b.onclick = () => { t.chosen = b.dataset.gap; finish(t.chosen === t.key, t.text.replace(/_+|＿+|（\s*）/, t.chosen)); }; });
-  app.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => { t.chosen = +b.dataset.pick; finish(t.opts[t.chosen] === t.ex, t.type === 'listen' ? t.opts[t.chosen][2] : t.opts[t.chosen][0]); }; });
-  const nx = document.getElementById('next'); if (nx) nx.onclick = () => { ls.hwState = null; ls.i++; drawLesson(); };
+    <div class="card">${cardHtml}</div>
+    <div class="row actions">${actionsHtml}</div>`;
+  bindGramTaskEvents(t, answered, {
+    onRedraw: drawLesson,
+    onFinish: (ok, your) => {
+      const cleanOk = ok && !(t.tries > 0);
+      ls.hwState = ok;
+      if (cleanOk) ls.hwRight++;
+      else ls.hwFailed.push(cleanTask(t));
+      if (t.gId) recordGramResult(t.gId, cleanOk);
+      if (!cleanOk) {
+        const rightTxt = t.type === 'listen' ? t.ex[2] : (t.type === 'gap_type' || t.type === 'pair_gap') ? t.key : t.ex[0];
+        ls.errLog.push({
+          what: (TASK_BADGE[t.type] || {}).label || 'Домашка',
+          your: your || '—',
+          right: rightTxt,
+          py: (t.type === 'listen' || t.type === 'pair_gap') ? '' : t.ex[1],
+          ru: t.type === 'listen' ? t.ex[0] : '',
+          diff: t.type !== 'pair_gap' && t.type !== 'listen',
+          toks: t.type === 'order' ? t.picked.map((p) => p.c) : null,
+          chunks: t.chunks,
+        });
+      }
+      drawLesson();
+      speak(t.ex[0]);
+    },
+  });
+  const nx = document.getElementById('next');
+  if (nx) { nx.focus(); nx.onclick = () => { ls.hwState = null; ls.i++; drawLesson(); }; }
 }
 
 /* 8. Итог */
@@ -655,6 +653,7 @@ function lsDone(head) {
     if (better) rec.fix = { quiz: [...ls.quizWrong], hw: ls.hwFailed };
     const sp = speakAvg(); rec.speak = sp != null ? Math.max(sp, (prev && prev.speak) || 0) : (prev ? prev.speak : undefined);
     S.course[ls.L.key] = rec;
+    if (typeof ensureLessonGramInSRS === 'function') ensureLessonGramInSRS(ls.L);
     save(); ls.saved = true;
   }
   const gaps = lessonGaps(ls.L);
@@ -672,7 +671,7 @@ function lsDone(head) {
       </div>
       ${ls.errLog.length ? `<details class="gram err-log" open><summary>Где были ошибки (${ls.errLog.length})</summary><div class="inner">${ls.errLog.map(errRow).join('')}</div></details>` : ''}
       ${wrong.length ? `<p class="muted small">Повторите: ${wrong.map((w) => `<span class="hz">${esc(w.hz)}</span> (${esc(w.ru)})`).join(', ')}. Эти слова придут в карточки раньше.</p>` : ''}
-      <p class="muted small">Слова урока добавлены в карточки — завтра загляните в «Карточки», чтобы их повторить. Перед следующим уроком перечитайте диалог вслух.</p>
+      <p class="muted small">Слова и грамматика урока добавлены в повторение — завтра загляните в «Карточки» и «Повтор → Грамматика». Перед следующим уроком перечитайте диалог вслух.</p>
       <div class="row center" style="margin-top:10px">
         ${gaps ? `<a class="btn primary" href="#/lessons/f${ls.L.n}">${ico('wrench')} Доделать ошибки (${gapsLabel(gaps)})</a>` : ''}
         <button type="button" class="btn soft" id="redo">Пройти ещё раз</button>
