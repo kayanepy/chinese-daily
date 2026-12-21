@@ -34,22 +34,27 @@ function speakerGender(dlg, who) {
 
 /* ---------- Список уроков ---------- */
 function nextLessonCard() {
-  const L = nextLesson();
+  const draft = S.lessonDraft && course()[S.lessonDraft.n - 1] ? S.lessonDraft : null;
+  const L = draft ? course()[draft.n - 1] : nextLesson();
   const wm = [...L.zh].find((c) => /[\u4e00-\u9fff]/.test(c)) || '中';
   const preview = L.ids.slice(0, 6).map((id) => `<span>${esc(WORD_BY_ID[id].hz)}</span>`).join('');
   const extra = L.ids.length > 6 ? `<span>+${L.ids.length - 6}</span>` : '';
   const gram = L.gram.map((g) => `<b>${esc(g.t.split(' — ')[0])}</b>`).join(' · ');
+  const stepTitle = draft && STEPS[draft.step] ? STEPS[draft.step][2] : '';
   return `<div class="hero-lesson">
     <div class="hero-wm" aria-hidden="true">${esc(wm)}</div>
     <div class="hero-inner">
-      <div class="hero-eyebrow">${ico('grad')} Следующий урок · ${lessonName(L)}</div>
+      <div class="hero-eyebrow">${ico('grad')} ${draft ? `Продолжить · ${lessonName(L)} · шаг ${draft.step + 1}/${STEPS.length} (${stepTitle})` : `Следующий урок · ${lessonName(L)}`}</div>
       <h2 class="hero-title">${esc(L.zh)}</h2>
       <div class="hero-ru">${esc(L.ru)}</div>
       <div class="hero-words">${preview}${extra}</div>
       ${gram ? `<div class="hero-gram">Грамматика: ${gram}</div>` : ''}
       <div class="hero-actions">
-        <a class="btn-hero" href="#/lessons/${L.n}">Начать урок <span class="arrow">${ico('arrowR')}</span></a>
-        <a class="btn-hero-ghost" href="#/lessons/i${L.n}">Содержание</a>
+        ${draft
+          ? `<a class="btn-hero" href="#/lessons/resume">Продолжить урок <span class="arrow">${ico('arrowR')}</span></a>
+             <a class="btn-hero-ghost" href="#/lessons/${L.n}">Начать заново</a>`
+          : `<a class="btn-hero" href="#/lessons/${L.n}">Начать урок <span class="arrow">${ico('arrowR')}</span></a>
+             <a class="btn-hero-ghost" href="#/lessons/i${L.n}">Содержание</a>`}
       </div>
     </div>
   </div>`;
@@ -74,6 +79,7 @@ function bar(part, total, part2) {
   return `<div class="progress two"><div class="p-in" style="width:${w(part)}%"></div>${part2 != null ? `<div class="p-solid" style="width:${w(part2)}%"></div>` : ''}</div>`;
 }
 function renderLessons(arg) {
+  if (arg === 'resume') return resumeLesson();
   if (arg && /^\d+$/.test(arg)) return startLesson(+arg);
   if (arg && /^i\d+$/.test(arg)) return renderLessonInfo(+arg.slice(1));
   if (arg && /^f\d+$/.test(arg)) return startLesson(+arg.slice(1), true);
@@ -244,12 +250,45 @@ const STEPS = [
   ['done', 'flag', 'Итог'],
 ];
 const STEP = Object.fromEntries(STEPS.map(([k], i) => [k, i]));
+function saveLessonDraft() {
+  if (!ls || ls.step >= STEP.done) return;
+  S.lessonDraft = {
+    n: ls.L.n, fix: ls.fix || null, step: ls.step, i: ls.i,
+    dlgMode: ls.dlgMode || 'listen', toneRight: ls.toneRight || 0,
+    quiz: ls.quiz, qN: ls.qN, quizRight: ls.quizRight, quizWrong: ls.quizWrong, retried: ls.retried,
+    hw: ls.hw.map(cleanTask), hwRight: ls.hwRight, hwFailed: ls.hwFailed, errLog: ls.errLog,
+    savedAt: todayKey(),
+  };
+  save();
+}
+function clearLessonDraft() {
+  if (S.lessonDraft) { delete S.lessonDraft; save(); }
+}
+function resumeLesson() {
+  const d = S.lessonDraft;
+  const L = d && course()[d.n - 1];
+  if (!L) { location.hash = '#/lessons'; return; }
+  const words = L.ids.map((id) => WORD_BY_ID[id]);
+  ls = {
+    L, words, step: d.step || 0, i: d.i || 0, showRu: false, showPy: true,
+    dlgMode: d.dlgMode || 'listen', wCheck: null, gChecks: null,
+    tones: makeToneQs(words), toneRight: d.toneRight || 0,
+    speak: makeSpeakQs(L, words), speakSkipped: false,
+    quiz: d.quiz || shuffle(words.map((w) => w.id)), qN: d.qN || words.length,
+    quizRight: d.quizRight || 0, quizWrong: d.quizWrong || [], tries: 0, state: 'ask', retried: d.retried || {},
+    hw: (d.hw && d.hw.length ? d.hw : makeHomework(L)).map((t) => ({ ...t, picked: [], pool: null, chosen: undefined, played: false, tries: 0, lastInput: '', showHint: false, showRule: false })),
+    hwRight: d.hwRight || 0, hwState: null, errLog: d.errLog || [], hwFailed: d.hwFailed || [],
+    fix: d.fix || null,
+  };
+  location.hash = '#/lessons/go';
+}
 function startLesson(n, fix) {
   const L = course()[n - 1];
   if (!L) { location.hash = '#/lessons'; return; }
   const words = L.ids.map((id) => WORD_BY_ID[id]);
   ls = {
     L, words, step: 0, i: 0, showRu: false, showPy: true,
+    dlgMode: 'listen', wCheck: null, gChecks: null,
     tones: makeToneQs(words), toneRight: 0,
     speak: makeSpeakQs(L, words), speakSkipped: false,
     quiz: shuffle(words.map((w) => w.id)), quizRight: 0, quizWrong: [], tries: 0, state: 'ask', retried: {},
@@ -257,6 +296,7 @@ function startLesson(n, fix) {
   };
   if (fix) setupFix();
   ls.qN = ls.quiz.length;
+  saveLessonDraft();
   location.hash = '#/lessons/go';
 }
 function stepBar() {
@@ -267,9 +307,10 @@ function stepBar() {
     <div class="step-name"><b>${ico(iconName)} ${title}</b><span class="muted small tnum">шаг ${ls.step + 1} из ${STEPS.length}</span></div>
   </div>`;
 }
-function goStep(s) { ls.step = s; ls.i = 0; stopSpeech(); drawLesson(); window.scrollTo(0, 0); }
+function goStep(s) { ls.step = s; ls.i = 0; ls.wCheck = null; stopSpeech(); drawLesson(); window.scrollTo(0, 0); }
 function drawLesson() {
   if (!ls) { location.hash = '#/lessons'; return; }
+  if (ls.step < STEP.done) saveLessonDraft();
   const key = STEPS[ls.step][0];
   const head = `<div class="lesson-head">${lessonName(ls.L)}${ls.fix ? ' · доделываем ошибки' : ''}</div>${stepBar()}`;
   ({ words: lsWords, dialog: lsDialog, grammar: lsGrammar, tones: lsTones, speak: lsSpeak, quiz: lsQuiz, hw: lsHomework, done: lsDone })[key](head);
@@ -279,44 +320,140 @@ function exampleBox(ex, title) {
   return ex ? `<div class="example">${title ? `<div class="ex-lbl">${title}</div>` : ''}<div class="row" style="gap:12px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><div class="hz">${esc(ex[0])}</div><div class="py small">${colorPinyin(ex[1])}</div><div class="small muted">${esc(ex[2])}</div></div>${playBtn(ex[0])}</div></div>` : '';
 }
 
-/* 1. Новые слова */
+/* 1. Новые слова — микро-блоки по 5 слов с мгновенным закреплением */
 function lsWords(head) {
+  const BLOCK = 5;
+  if (ls.wCheck) return lsWordMiniCheck(head);
   const w = ls.words[ls.i];
+  const blockIdx = Math.floor(ls.i / BLOCK) + 1;
+  const totalBlocks = Math.ceil(ls.words.length / BLOCK);
+  const isBlockEnd = (ls.i + 1) % BLOCK === 0 || ls.i === ls.words.length - 1;
   app.innerHTML = `${head}
     <div class="card flash">
-      <span class="deck-tag">${ls.i + 1} / ${ls.words.length} · ${DECKS[w.deck].name}</span>
+      <span class="deck-tag">${ls.i + 1} / ${ls.words.length} · блок ${blockIdx}/${totalBlocks} · ${DECKS[w.deck].name}</span>
       ${hanziDisplay(w.hz)}
       <div class="py">${colorPinyin(w.py)}</div>
       <div class="ru">${esc(w.ru)}</div>
       <div class="row center" style="margin-top:4px">${playBtn(w.hz)}${slowBtn(w.hz)}${SR ? `<button type="button" class="btn sm soft" id="mic">${ico('mic')} Скажите</button>` : ''}</div>
       <div id="recres" class="rec-result"></div>
       ${exampleBox(exampleFor(w), 'Пример')}
-      <p class="hint">Повторите вслух 2–3 раза${SR ? ', затем нажмите «Скажите» — сайт проверит произношение' : ''}.</p>
+      <p class="hint">Повторите вслух 2–3 раза. После блока из ${Math.min(BLOCK, ls.words.length)} слов будет быстрая проверка.</p>
     </div>
     <div class="row actions">
       ${ls.i ? `<button type="button" class="btn soft" id="prev">${ico('arrowL')} Назад</button>` : ''}
-      <button type="button" class="btn primary" id="next" style="flex:1">${ls.i < ls.words.length - 1 ? 'Дальше' : 'К диалогу'} ${ico('arrowR')}</button>
+      <button type="button" class="btn primary" id="next" style="flex:1">${isBlockEnd ? 'Проверить блок' : 'Дальше'} ${ico('arrowR')}</button>
     </div>`;
   speak(w.hz);
   document.getElementById('next').onclick = () => {
     if (!S.cards[w.id]) grade(w.id, 2);
-    if (ls.i < ls.words.length - 1) { ls.i++; drawLesson(); } else goStep(STEP.dialog);
+    if (isBlockEnd && ls.words.length >= 3) {
+      const start = Math.floor(ls.i / BLOCK) * BLOCK;
+      const slice = ls.words.slice(start, ls.i + 1).map((x) => x.id);
+      const optsPool = slice.length >= 3 ? slice : ls.words.slice(0, Math.min(4, ls.words.length)).map((x) => x.id);
+      ls.wCheck = { ids: shuffle([...slice]), opts: shuffle([...optsPool]), idx: 0, chosen: null, afterI: ls.i };
+      drawLesson();
+    } else if (ls.i < ls.words.length - 1) {
+      ls.i++; drawLesson();
+    } else {
+      goStep(STEP.dialog);
+    }
   };
   const pv = document.getElementById('prev'); if (pv) pv.onclick = () => { ls.i--; drawLesson(); };
   const mic = document.getElementById('mic');
   if (mic) mic.onclick = () => micCheck(w.hz, document.getElementById('recres'), mic);
 }
+function lsWordMiniCheck(head) {
+  const wc = ls.wCheck;
+  const w = WORD_BY_ID[wc.ids[wc.idx]];
+  const answered = wc.chosen !== null;
+  const isLast = wc.idx === wc.ids.length - 1;
+  const moreWords = wc.afterI < ls.words.length - 1;
+  app.innerHTML = `${head}
+    <div class="card flash" style="min-height:auto;padding-top:26px">
+      <span class="task-pill t-teal">Закрепление блока · ${wc.idx + 1} / ${wc.ids.length}</span>
+      ${hanziDisplay(w.hz, { sm: true })}
+      <div class="row center">${playBtn(w.hz, 'sm')}${slowBtn(w.hz, '')}</div>
+      <div class="pick-opts" style="margin-top:6px">
+        ${wc.opts.map((oid) => {
+          const ow = WORD_BY_ID[oid];
+          const cls = answered ? (oid === w.id ? 'right' : oid === wc.chosen ? 'wrong' : '') : '';
+          return `<button type="button" style="font-size:15.5px;font-weight:540" class="${cls}" data-wc="${esc(oid)}" ${answered ? 'disabled' : ''}>${esc(ow.ru)}</button>`;
+        }).join('')}
+      </div>
+      ${answered ? `<div class="py reveal-in" style="margin-top:6px">${colorPinyin(w.py)}</div>` : ''}
+    </div>
+    <div class="row actions">
+      <button type="button" class="btn soft" id="skipWc">Пропустить</button>
+      ${answered ? `<button type="button" class="btn primary" id="next" style="flex:1">${!isLast ? 'Следующее слово' : moreWords ? 'К следующему блоку' : 'К диалогу'} ${ico('arrowR')}</button>` : ''}
+    </div>`;
+  if (!answered) speak(w.hz);
+  const advanceAfterBlock = () => {
+    const after = wc.afterI;
+    ls.wCheck = null;
+    if (after < ls.words.length - 1) { ls.i = after + 1; drawLesson(); }
+    else goStep(STEP.dialog);
+  };
+  app.querySelectorAll('[data-wc]').forEach((b) => {
+    b.onclick = () => {
+      wc.chosen = b.dataset.wc;
+      drawLesson();
+      speak(w.hz);
+    };
+  });
+  document.getElementById('skipWc').onclick = advanceAfterBlock;
+  const nx = document.getElementById('next');
+  if (nx) {
+    nx.focus();
+    nx.onclick = () => {
+      if (!isLast) { wc.idx++; wc.chosen = null; drawLesson(); }
+      else advanceAfterBlock();
+    };
+  }
+}
 
-/* 2. Диалог */
+/* 2. Диалог — 3 фазы: На слух → Разбор (кликабельные слова) → Ролевая игра B */
 function lsDialog(head) {
   const d = ls.L.dlg;
-  const dlgIdle = `${ico('play', 'fill')} Весь диалог`;
-  app.innerHTML = `${head}
-    <div class="card">
-      <div class="eyebrow">Диалог урока</div>
-      <h2 style="margin:6px 0 2px"><span class="hz" style="font-size:24px">${esc(ls.L.zh)}</span></h2>
-      <div class="muted small" style="margin-bottom:14px">${esc(ls.L.ru)}</div>
-      <div class="row" style="margin-bottom:14px">
+  const mode = ls.dlgMode || 'listen';
+  const dlgIdle = `${ico('play', 'fill')} ${mode === 'listen' ? 'Слушать диалог' : 'Весь диалог'}`;
+  const spks = [];
+  d.forEach((x) => { if (!spks.includes(x[0])) spks.push(x[0]); });
+  const roleB = spks[1] || spks[0];
+
+  let body = '';
+  if (mode === 'listen') {
+    body = `<div class="dlg-blind">
+      <div class="muted small" style="margin-bottom:14px">Сначала послушайте живой диалог 1–2 раза, не глядя в текст. Постарайтесь уловить общий смысл и знакомые слова.</div>
+      <button type="button" class="btn primary big" id="all" style="max-width:300px;margin:0 auto">${dlgIdle}</button>
+      <div class="dlg-dots" id="lsDlg">${d.map((x, k) => `<span class="dlg-dot" title="Реплика ${k + 1}">${esc(x[0])}</span>`).join('')}</div>
+      <button type="button" class="btn soft sm" id="toRead" style="margin-top:16px">Открыть текст и разобрать ${ico('arrowR')}</button>
+    </div>`;
+  } else if (mode === 'role') {
+    body = `<p class="muted small" style="margin:0 0 12px">Вы — собеседник <b>${esc(roleB)}</b>. Послушайте реплику <b>${esc(spks[0])}</b>, затем скажите свой ответ вслух по-китайски (нажмите на размытый текст, чтобы подсмотреть).</p>
+      <div class="dlg-list" id="lsDlg">
+        ${d.map((x, k) => {
+          const isMe = x[0] === roleB;
+          return `<div class="phrase dlg ${speakerCls(d, x[0])}">
+            <span class="who">${esc(x[0])}</span>
+            <div class="body">
+              ${isMe
+                ? `<div class="small" style="font-weight:620;margin-bottom:4px">${esc(x[3])}</div>
+                   <div class="hz ru blur">${esc(x[1])}</div>
+                   <div class="py ru blur" style="margin-top:2px">${colorPinyin(x[2])}</div>`
+                : `<div class="hz">${typeof segmentChinese === 'function' ? segmentChinese(x[1]) : esc(x[1])}</div>
+                   <div class="py">${colorPinyin(x[2])}</div>
+                   <div class="ru">${esc(x[3])}</div>`}
+              <div class="rec-result" id="dr${k}"></div>
+            </div>
+            <div class="tools">
+              ${playBtn(x[1], '', speakerGender(d, x[0]))}
+              ${SR && isMe ? `<button type="button" class="play" data-mic="${k}" aria-label="Проверить произношение" title="Сказать ответ">${ico('mic')}</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`;
+  } else {
+    body = `<div class="row" style="margin-bottom:14px">
         <button type="button" class="btn sm primary" id="all">${dlgIdle}</button>
         <button type="button" class="btn sm soft" id="tpy">${ls.showPy ? 'Скрыть' : 'Показать'} пиньинь</button>
         <button type="button" class="btn sm soft" id="tru">${ls.showRu ? 'Скрыть' : 'Показать'} перевод</button>
@@ -325,7 +462,7 @@ function lsDialog(head) {
         ${d.map((x, k) => `<div class="phrase dlg ${speakerCls(d, x[0])}">
           <span class="who">${esc(x[0])}</span>
           <div class="body">
-            <div class="hz">${esc(x[1])}</div>
+            <div class="hz">${typeof segmentChinese === 'function' ? segmentChinese(x[1]) : esc(x[1])}</div>
             ${ls.showPy ? `<div class="py">${colorPinyin(x[2])}</div>` : ''}
             <div class="ru ${ls.showRu ? '' : 'blur'}">${esc(x[3])}</div>
             <div class="rec-result" id="dr${k}"></div>
@@ -336,36 +473,121 @@ function lsDialog(head) {
           </div>
         </div>`).join('')}
       </div>
-      <p class="muted small" style="margin:14px 0 0">Сначала послушайте, не глядя в перевод: сколько поняли? Нажмите на размытую строку, чтобы проверить себя, и прочитайте реплики вслух.</p>
+      <p class="muted small" style="margin:14px 0 0">Нажмите на любое слово в реплике, чтобы посмотреть перевод и озвучку. Когда разберёте — переключитесь на «3. Ролевая игра».</p>`;
+  }
+
+  app.innerHTML = `${head}
+    <div class="card">
+      <div class="row between" style="gap:8px;margin-bottom:10px">
+        <div>
+          <div class="eyebrow">Диалог урока</div>
+          <h2 style="margin:4px 0 2px"><span class="hz" style="font-size:23px">${esc(ls.L.zh)}</span></h2>
+          <div class="muted small">${esc(ls.L.ru)}</div>
+        </div>
+      </div>
+      <div class="seg" id="dlgModes" style="margin-bottom:16px">
+        <button type="button" data-dm="listen" class="${mode === 'listen' ? 'on' : ''}">1. На слух</button>
+        <button type="button" data-dm="read" class="${mode === 'read' ? 'on' : ''}">2. Разбор</button>
+        <button type="button" data-dm="role" class="${mode === 'role' ? 'on' : ''}">3. Ролевая игра</button>
+      </div>
+      ${body}
     </div>
     <div class="row actions">
       <button type="button" class="btn soft" id="prev">${ico('arrowL')} Слова</button>
-      <button type="button" class="btn primary" id="next" style="flex:1">К грамматике ${ico('arrowR')}</button>
+      <button type="button" class="btn primary" id="next" style="flex:1">${mode === 'listen' ? 'Открыть текст' : mode === 'read' ? 'Ролевая игра' : 'К грамматике'} ${ico('arrowR')}</button>
     </div>`;
+
+  app.querySelectorAll('#dlgModes [data-dm]').forEach((b) => { b.onclick = () => { ls.dlgMode = b.dataset.dm; stopSpeech(); drawLesson(); }; });
   const allBtn = document.getElementById('all');
-  allBtn.onclick = () => speakSequence(d.map((x) => ({ text: x[1], gender: speakerGender(d, x[0]) })), '#lsDlg .phrase.dlg', allBtn, dlgIdle);
-  document.getElementById('tpy').onclick = () => { ls.showPy = !ls.showPy; drawLesson(); };
-  document.getElementById('tru').onclick = () => { ls.showRu = !ls.showRu; drawLesson(); };
-  app.querySelectorAll('.ru.blur').forEach((el) => { el.onclick = () => el.classList.remove('blur'); });
+  if (allBtn) {
+    allBtn.onclick = () => speakSequence(
+      d.map((x) => ({ text: x[1], gender: speakerGender(d, x[0]) })),
+      mode === 'listen' ? '#lsDlg .dlg-dot' : '#lsDlg .phrase.dlg',
+      allBtn, dlgIdle
+    );
+  }
+  const toRead = document.getElementById('toRead');
+  if (toRead) toRead.onclick = () => { ls.dlgMode = 'read'; stopSpeech(); drawLesson(); };
+  const tpy = document.getElementById('tpy');
+  if (tpy) tpy.onclick = () => { ls.showPy = !ls.showPy; drawLesson(); };
+  const tru = document.getElementById('tru');
+  if (tru) tru.onclick = () => { ls.showRu = !ls.showRu; drawLesson(); };
+  app.querySelectorAll('.blur').forEach((el) => { el.onclick = () => el.classList.remove('blur'); });
   app.querySelectorAll('[data-mic]').forEach((b) => { b.onclick = () => micCheck(d[+b.dataset.mic][1], document.getElementById('dr' + b.dataset.mic), b); });
+  app.querySelectorAll('[data-sw]').forEach((el) => {
+    el.onclick = () => {
+      app.querySelectorAll('.sw.sel').forEach((x) => x.classList.remove('sel'));
+      el.classList.add('sel');
+      if (typeof renderWordPop === 'function') renderWordPop(el.dataset.sw);
+      speak(el.dataset.sw);
+    };
+  });
   document.getElementById('prev').onclick = () => { ls.step = STEP.words; ls.i = ls.words.length - 1; drawLesson(); };
-  document.getElementById('next').onclick = () => goStep(STEP.grammar);
+  document.getElementById('next').onclick = () => {
+    if (mode === 'listen') { ls.dlgMode = 'read'; stopSpeech(); drawLesson(); }
+    else if (mode === 'read') { ls.dlgMode = 'role'; stopSpeech(); drawLesson(); }
+    else goStep(STEP.grammar);
+  };
 }
 
-/* 3. Грамматика */
+/* 3. Грамматика — с быстрой проверкой каждой темы прямо на месте */
 function lsGrammar(head) {
+  if (!ls.gChecks && typeof gramTopics === 'function') {
+    const tps = gramTopics().filter((g) => g.lessonKey === ls.L.key);
+    ls.gChecks = tps.map((tp) => {
+      const t = makeTopicTasks(tp, { diff: 'normal', count: 1 })[0] || null;
+      return t && ['spot_err', 'pair_gap', 'gap'].includes(t.type) ? { t, chosen: null, ok: null } : null;
+    });
+  }
   app.innerHTML = `${head}
-    ${ls.L.gram.map((g, k) => `<div class="card">
-      <div class="eyebrow">Тема ${k + 1} из ${ls.L.gram.length}</div>
-      <h2 style="margin:6px 0 8px">${esc(g.t)}</h2>
-      <p style="margin:0 0 8px;color:var(--text-2)">${g.x}</p>
-      ${g.ex.map((e) => `<div class="phrase"><div class="body"><div class="hz">${esc(e[0])}</div><div class="py">${colorPinyin(e[1])}</div><div class="ru">${esc(e[2])}</div></div><div class="tools">${playBtn(e[0])}</div></div>`).join('')}
-    </div>`).join('')}
-    <p class="muted small">Прослушайте примеры и повторите их вслух. В конце урока будет домашнее задание по этим темам.</p>
+    ${ls.L.gram.map((g, k) => {
+      const gc = ls.gChecks && ls.gChecks[k];
+      let checkHtml = '';
+      if (gc && gc.t) {
+        const t = gc.t, ans = gc.chosen !== null;
+        if (t.type === 'spot_err') {
+          checkHtml = `<div class="g-mini">
+            <div class="eyebrow" style="margin-bottom:6px">Быстрая проверка · какой вариант верный?</div>
+            <div class="small muted" style="margin-bottom:8px">«${esc(t.ex[2])}»</div>
+            <div class="pick-opts">${t.opts.map((o, j) => `<button type="button" class="hz ${ans ? (o.ok ? 'right' : j === gc.chosen ? 'wrong' : '') : ''}" style="font-size:17px;padding:10px 14px" data-gc="${k}:${j}" ${ans ? 'disabled' : ''}>${esc(o.text)}</button>`).join('')}</div>
+            ${ans && t.why ? `<div class="rule-why">${esc(t.why)}</div>` : ''}
+          </div>`;
+        } else {
+          const masked = esc(t.text).replace(/＿＿/g, () => `<span class="gap-blank">${ans ? esc(t.key) : '&nbsp;'}</span>`);
+          checkHtml = `<div class="g-mini">
+            <div class="eyebrow" style="margin-bottom:4px">Быстрая проверка · заполните пропуск</div>
+            <div class="hz" style="font-size:21px;margin:6px 0 4px">${masked}</div>
+            <div class="small muted" style="margin-bottom:10px">${esc(t.ex[2])}</div>
+            <div class="tones-opts">${t.opts.map((o) => `<button type="button" class="hz ${ans ? (o === t.key ? 'right' : o === gc.chosen ? 'wrong' : '') : ''}" style="font-size:17px;padding:10px" data-gc="${k}:${esc(o)}" ${ans ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>
+          </div>`;
+        }
+      }
+      return `<div class="card">
+        <div class="eyebrow">Тема ${k + 1} из ${ls.L.gram.length}</div>
+        <h2 style="margin:6px 0 8px">${esc(g.t)}</h2>
+        <p style="margin:0 0 8px;color:var(--text-2)">${g.x}</p>
+        ${g.ex.map((e) => `<div class="phrase"><div class="body"><div class="hz">${esc(e[0])}</div><div class="py">${colorPinyin(e[1])}</div><div class="ru">${esc(e[2])}</div></div><div class="tools">${playBtn(e[0])}</div></div>`).join('')}
+        ${checkHtml}
+      </div>`;
+    }).join('')}
+    <p class="muted small">Прослушайте примеры, проверьте себя на мини-заданиях и переходите дальше.</p>
     <div class="row actions">
       <button type="button" class="btn soft" id="prev">${ico('arrowL')} Диалог</button>
       <button type="button" class="btn primary" id="next" style="flex:1">К тонам ${ico('arrowR')}</button>
     </div>`;
+  app.querySelectorAll('[data-gc]').forEach((b) => {
+    b.onclick = () => {
+      const idx = b.dataset.gc.indexOf(':');
+      const k = +b.dataset.gc.slice(0, idx);
+      const val = b.dataset.gc.slice(idx + 1);
+      const gc = ls.gChecks[k];
+      if (!gc) return;
+      if (gc.t.type === 'spot_err') { gc.chosen = +val; gc.ok = gc.t.opts[gc.chosen].ok; }
+      else { gc.chosen = val; gc.ok = val === gc.t.key; }
+      drawLesson();
+      speak(gc.t.ex[0]);
+    };
+  });
   document.getElementById('prev').onclick = () => goStep(STEP.dialog);
   document.getElementById('next').onclick = () => goStep(STEP.tones);
 }
@@ -659,6 +881,7 @@ function lsDone(head) {
     const sp = speakAvg(); rec.speak = sp != null ? Math.max(sp, (prev && prev.speak) || 0) : (prev ? prev.speak : undefined);
     S.course[ls.L.key] = rec;
     if (typeof ensureLessonGramInSRS === 'function') ensureLessonGramInSRS(ls.L);
+    clearLessonDraft();
     save(); ls.saved = true;
   }
   const gaps = lessonGaps(ls.L);

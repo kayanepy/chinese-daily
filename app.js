@@ -1957,7 +1957,7 @@ function renderSettings() {
 
     <div class="card">
       <label class="switch-row no-border" style="margin-bottom:14px">
-        <span class="sw-text"><b>Живая нейро-озвучка</b><small>Естественные голоса (Xiaoxiao и Yunxi) для историй, фраз и диалогов; автоматически кэшируются для офлайна.</small></span>
+        <span class="sw-text"><b>Живая нейро-озвучка (100% сайта)</b><small>Естественные голоса (Xiaoxiao и Yunxi) для всех слов, примеров, диалогов, историй, фраз и тонов; кэшируются для офлайна.</small></span>
         <input type="checkbox" id="na" ${st.neuralAudio !== false ? 'checked' : ''}>
       </label>
       <div class="field">

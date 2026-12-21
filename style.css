@@ -2453,6 +2453,44 @@ body.modal-open { overflow: hidden; }
 .story-q { margin-bottom: 16px; }
 .story-q:last-of-type { margin-bottom: 0; }
 
+/* ---------- Lesson Blind Dialogue & Grammar Mini-Check ---------- */
+.dlg-blind {
+  text-align: center;
+  padding: 20px 10px 8px;
+}
+.dlg-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+.dlg-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  transition: background 0.2s var(--ease), color 0.2s var(--ease), transform 0.2s var(--ease);
+}
+.dlg-dot.is-speaking {
+  background: var(--accent-fill);
+  color: #fff;
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.g-mini {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+}
+
 /* ---------- Reduced Motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
