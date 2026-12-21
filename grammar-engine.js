@@ -719,6 +719,7 @@ function startGramDrill(opts) {
     name, tasks, i: 0, state: null, right: 0,
     srsMode, topicStats: {}, failed: [], errLog: [],
   };
+  saveGramDraft();
   location.hash = '#/review/gram';
 }
 
@@ -771,11 +772,12 @@ function renderGramSession() {
   const nx = document.getElementById('next');
   if (nx) {
     nx.focus();
-    nx.onclick = () => { grv.state = null; grv.i++; renderGramSession(); window.scrollTo(0, 0); };
+    nx.onclick = () => { grv.state = null; grv.i++; saveGramDraft(); renderGramSession(); window.scrollTo(0, 0); };
   }
 }
 
 function renderGramDone() {
+  if (S.gramDraft) { delete S.gramDraft; save(); }
   if (!grv.saved) {
     // Обновляем интервалы SRS по каждой затронутой теме курса
     Object.entries(grv.topicStats).forEach(([gId, st]) => {
@@ -804,6 +806,7 @@ function renderGramDone() {
     ag.onclick = () => {
       const retryTasks = grv.failed.map((t) => ({ ...t, picked: [], pool: null, chosen: undefined, played: false, tries: 0, lastInput: '', showHint: false, showRule: false }));
       grv = { name: 'Ошибки по грамматике', tasks: shuffle(retryTasks), i: 0, state: null, right: 0, srsMode: false, topicStats: {}, failed: [], errLog: [] };
+      saveGramDraft();
       renderGramSession();
     };
   }

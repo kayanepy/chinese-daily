@@ -1105,7 +1105,44 @@ function openDatesModal(dates, sets) {
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('appModal')) closeModal(); });
 
+function saveReviewDraft() {
+  if (rv && rv.queue && rv.queue.length) S.reviewDraft = JSON.parse(JSON.stringify({ ...rv, state: 'ask', tries: 0, lastInput: '', showHint: false, dictPlayed: false }));
+  else delete S.reviewDraft;
+  save();
+}
+function saveGramDraft() {
+  if (grv && grv.i < grv.tasks.length) S.gramDraft = JSON.parse(JSON.stringify({ ...grv, state: null }));
+  else delete S.gramDraft;
+  save();
+}
+function resumeBanner(kind) {
+  const d = kind === 'gram' ? S.gramDraft : S.reviewDraft;
+  if (!d) return '';
+  const left = kind === 'gram' ? d.tasks.length - d.i : d.queue.length;
+  return `<div class="card" id="resumeRv" style="border-left:4px solid var(--accent, #c8102e)">
+    <div class="row between" style="gap:10px;flex-wrap:wrap">
+      <div><b>Незаконченный повтор: ${esc(d.name)}</b><div class="muted small">Осталось: ${left}</div></div>
+      <div class="row" style="gap:8px"><button type="button" class="btn primary" id="rvResume">${ico('repeat')} Продолжить</button><button type="button" class="btn soft" id="rvDrop">Сбросить</button></div>
+    </div></div>`;
+}
+function mountResume(kind) {
+  const html = resumeBanner(kind);
+  if (!html) return;
+  const lead = app.querySelector('.lead') || app.querySelector('h1');
+  if (!lead) return;
+  lead.insertAdjacentHTML('afterend', html);
+  document.getElementById('rvResume').onclick = () => {
+    if (kind === 'gram') { grv = S.gramDraft; grv.state = null; location.hash = '#/review/gram'; }
+    else { rv = S.reviewDraft; location.hash = '#/review/go'; }
+  };
+  document.getElementById('rvDrop').onclick = () => {
+    if (kind === 'gram') { delete S.gramDraft; grv = null; } else { delete S.reviewDraft; rv = null; }
+    save(); renderReview();
+  };
+}
 function renderReview(arg) {
+  if (arg === 'go' && !rv && S.reviewDraft) rv = S.reviewDraft;
+  if (arg === 'gram' && !grv && S.gramDraft) { grv = S.gramDraft; grv.state = null; }
   if (arg === 'go' && rv) return drawReviewCard();
   if (arg === 'gram' && typeof renderGramSession === 'function' && grv) return renderGramSession();
   if (arg === 'gsrs' && typeof dueGram === 'function') {
@@ -1125,6 +1162,7 @@ function renderReview(arg) {
 
   if (reviewTab === 'grammar' && typeof gramTopics === 'function') {
     renderGrammarReviewHub(tabBar);
+    mountResume('gram');
     return;
   }
 
@@ -1171,6 +1209,7 @@ function renderReview(arg) {
     <h2>По ситуациям (фразы)</h2>
     <div class="chips">${SITUATIONS.map((s) => chip('sit:' + s.id, sets['sit:' + s.id])).join('')}</div>`;
   app.querySelectorAll('#rvTab [data-rt]').forEach((b) => { b.onclick = () => { reviewTab = b.dataset.rt; renderReview(); }; });
+  mountResume('words');
   app.querySelectorAll('#rmode [data-rm]').forEach((b) => { b.onclick = () => { S.settings.reviewMode = b.dataset.rm; save(); renderReview(); }; });
   app.querySelectorAll('#rsize [data-n]').forEach((b) => { b.onclick = () => { S.settings.reviewSize = +b.dataset.n; save(); renderReview(); }; });
   document.getElementById('rretry').onchange = (e) => { S.settings.retryUntilRight = e.target.checked; save(); };
@@ -1306,10 +1345,12 @@ function startReview(set) {
     total: words.length, done: 0, right: 0, wrong: [],
     state: 'ask', tries: 0, retried: {}, said: {}, showHint: false, dictPlayed: false,
   };
+  saveReviewDraft();
   location.hash = '#/review/go';
 }
 function drawReviewCard() {
   if (!rv.queue.length) {
+    if (S.reviewDraft) { delete S.reviewDraft; save(); }
     const wrongWords = rv.wrong.map((id) => WORD_BY_ID[id]);
     const saidIds = Object.keys(rv.said || {});
     const weakSaid = saidIds.filter((id) => rv.said[id] < 80);
@@ -1431,8 +1472,13 @@ function nextReview(forceDrop = false) {
     rv.queue.splice(Math.min(rv.queue.length, 3), 0, id);
   } else {
     rv.done++;
+    // Верно с первой попытки → слово отодвигается в карточках, как «Хорошо» (только если уже пора повторять)
+    const firstTry = !forceDrop && rv.tries === 0 && rv.state === 'right' && !rv.retried[id];
+    const endToday = new Date(); endToday.setHours(23, 59, 59, 999);
+    if (firstTry && S.cards[id] && S.cards[id].due <= endToday.getTime()) grade(id, 2);
   }
   rv.state = 'ask'; rv.tries = 0; rv.lastInput = ''; rv.showHint = false; rv.dictPlayed = false;
+  saveReviewDraft();
   drawReviewCard();
 }
 document.addEventListener('keydown', (e) => {
