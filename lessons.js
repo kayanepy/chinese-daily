@@ -475,15 +475,25 @@ function lsDialog(head) {
       <button type="button" class="btn soft sm" id="toRead" style="margin-top:16px">Открыть текст и разобрать ${ico('arrowR')}</button>
     </div>`;
   } else if (mode === 'role') {
-    body = `<p class="muted small" style="margin:0 0 12px">Вы — собеседник <b>${esc(roleB)}</b>. Послушайте реплику <b>${esc(spks[0])}</b>, затем скажите свой ответ вслух по-китайски (нажмите на размытый текст, чтобы подсмотреть).</p>
+    const myRole = ls.roleSwap ? spks[0] : roleB;
+    const stepIdx = Math.min(ls.roleIdx || 0, d.length - 1);
+    const cur = d[stepIdx];
+    const isMe = cur[0] === myRole;
+    const shown = !!ls.roleShown;
+    body = `<div class="row between" style="margin-bottom:10px;gap:8px">
+        <span class="muted small">Вы — <b>${esc(myRole)}</b> · реплика ${stepIdx + 1} из ${d.length}</span>
+        ${spks.length > 1 ? `<button type="button" class="btn sm soft" id="swapRole">Поменять роль (${esc(myRole === spks[0] ? roleB : spks[0])})</button>` : ''}
+      </div>
       <div class="dlg-list" id="lsDlg">
-        ${d.map((x, k) => {
-          const isMe = x[0] === roleB;
+        ${d.slice(0, stepIdx + 1).map((x, k) => {
+          const mine = x[0] === myRole;
+          const isCur = k === stepIdx;
+          const hideMine = mine && isCur && !shown;
           return `<div class="phrase dlg ${speakerCls(d, x[0])}">
             <span class="who">${esc(x[0])}</span>
             <div class="body">
-              ${isMe
-                ? `<div class="small" style="font-weight:620;margin-bottom:4px">${esc(x[3])}</div>
+              ${hideMine
+                ? `<div class="small" style="font-weight:620;margin-bottom:4px">Ваш ход: «${esc(x[3])}»</div>
                    <div class="hz ru blur">${esc(x[1])}</div>
                    <div class="py ru blur" style="margin-top:2px">${colorPinyin(x[2])}</div>`
                 : `<div class="hz">${typeof segmentChinese === 'function' ? segmentChinese(x[1]) : esc(x[1])}</div>
@@ -493,14 +503,21 @@ function lsDialog(head) {
             </div>
             <div class="tools">
               ${playBtn(x[1], '', speakerGender(d, x[0]))}
-              ${SR && isMe ? `<button type="button" class="play" data-mic="${k}" aria-label="Проверить произношение" title="Сказать ответ">${ico('mic')}</button>` : ''}
+              ${SR && mine ? `<button type="button" class="play" data-mic="${k}" aria-label="Проверить произношение" title="Сказать ответ">${ico('mic')}</button>` : ''}
             </div>
           </div>`;
         }).join('')}
-      </div>`;
+      </div>
+      <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+        ${isMe && canRecord() ? `<button type="button" class="btn soft sm" id="roleRec">${ico('mic')} Записать и сравнить (без VPN)</button>` : ''}
+        ${isMe && !shown ? `<button type="button" class="btn primary sm" id="roleReveal">Показать и озвучить образец</button>` : ''}
+        ${stepIdx < d.length - 1 ? `<button type="button" class="btn ${!isMe || shown ? 'primary' : 'soft'} sm" id="roleNext">Следующая реплика ${ico('arrowR')}</button>` : `<button type="button" class="btn soft sm" id="roleRestart">${ico('repeat')} Сначала</button>`}
+      </div>
+      <div id="roleRecOut"></div>`;
   } else {
-    body = `<div class="row" style="margin-bottom:14px">
+    body = `<div class="row" style="margin-bottom:14px;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn sm primary" id="all">${dlgIdle}</button>
+        <button type="button" class="btn sm soft" id="shadowBtn">${ico('repeat')} Shadowing (повтор вслух)</button>
         <button type="button" class="btn sm soft" id="tpy">${ls.showPy ? 'Скрыть' : 'Показать'} пиньинь</button>
         <button type="button" class="btn sm soft" id="tru">${ls.showRu ? 'Скрыть' : 'Показать'} перевод</button>
       </div>
@@ -553,6 +570,37 @@ function lsDialog(head) {
       allBtn, dlgIdle
     );
   }
+  const shadowBtn = document.getElementById('shadowBtn');
+  if (shadowBtn) {
+    const shIdle = `${ico('repeat')} Shadowing (повтор вслух)`;
+    shadowBtn.onclick = () => speakSequence(
+      d.map((x) => ({ text: x[1], gender: speakerGender(d, x[0]) })),
+      '#lsDlg .phrase.dlg', shadowBtn, shIdle, { shadowing: true }
+    );
+  }
+  const swRole = document.getElementById('swapRole');
+  if (swRole) swRole.onclick = () => { ls.roleSwap = !ls.roleSwap; ls.roleIdx = 0; ls.roleShown = false; stopSpeech(); drawLesson(); };
+  const roleReveal = document.getElementById('roleReveal');
+  if (roleReveal) roleReveal.onclick = () => {
+    const cur = d[Math.min(ls.roleIdx || 0, d.length - 1)];
+    ls.roleShown = true; drawLesson(); speak(cur[1], undefined, null, speakerGender(d, cur[0]));
+  };
+  const roleNext = document.getElementById('roleNext');
+  if (roleNext) roleNext.onclick = () => {
+    ls.roleIdx = Math.min((ls.roleIdx || 0) + 1, d.length - 1);
+    ls.roleShown = false;
+    stopSpeech(); drawLesson();
+    const cur = d[ls.roleIdx];
+    const myRole = ls.roleSwap ? spks[0] : roleB;
+    if (cur[0] !== myRole) speak(cur[1], undefined, null, speakerGender(d, cur[0]));
+  };
+  const roleRestart = document.getElementById('roleRestart');
+  if (roleRestart) roleRestart.onclick = () => { ls.roleIdx = 0; ls.roleShown = false; stopSpeech(); drawLesson(); };
+  const roleRec = document.getElementById('roleRec');
+  if (roleRec) roleRec.onclick = () => {
+    const cur = d[Math.min(ls.roleIdx || 0, d.length - 1)];
+    recordCompare(cur[1], document.getElementById('roleRecOut'), roleRec, speakerGender(d, cur[0]));
+  };
   const toRead = document.getElementById('toRead');
   if (toRead) toRead.onclick = () => { ls.dlgMode = 'read'; stopSpeech(); drawLesson(); };
   const tpy = document.getElementById('tpy');
@@ -712,12 +760,11 @@ function speakAvg() {
   return done.length ? Math.round(done.reduce((a, q) => a + q.best, 0) / done.length) : null;
 }
 function lsSpeak(head) {
-  if (!SR) {
+  if (!SR && !canRecord()) {
     app.innerHTML = `${head}<div class="card empty">
       <div class="empty-badge accent">${ico('mic')}</div>
-      <h2>Распознавание речи недоступно</h2>
-      <p class="muted">Этот браузер не умеет распознавать речь. Откройте сайт в Chrome (Android) или Safari (iPhone) и разрешите доступ к микрофону.</p>
-      <p class="muted small">Распознавание работает через сервис Google/Apple, поэтому нужен интернет (в Китае — с VPN).</p>
+      <h2>Микрофон недоступен</h2>
+      <p class="muted">Этот браузер не поддерживает запись с микрофона. Откройте сайт в Chrome или Safari и разрешите доступ к микрофону.</p>
     </div>
     <div class="actions"><button type="button" class="btn primary big" id="next">К проверке слов ${ico('arrowR')}</button></div>`;
     document.getElementById('next').onclick = () => { ls.speakSkipped = true; goStep(STEP.quiz); };
@@ -732,21 +779,30 @@ function lsSpeak(head) {
       <div class="py">${colorPinyin(q.py)}</div>
       <div class="ru">${esc(q.ru)}</div>
       <div class="row center">${playBtn(q.hz)}${slowBtn(q.hz, '')}</div>
-      <button type="button" class="btn primary big" id="mic" style="margin-top:8px;max-width:360px">${ico('mic')} ${q.best != null ? 'Ещё раз' : 'Нажмите и скажите'}</button>
+      <div class="row center" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+        ${canRecord() ? `<button type="button" class="btn ${SR ? 'soft' : 'primary big'}" id="recOff">${ico('mic')} Записать и сравнить (без VPN)</button>` : ''}
+        ${SR ? `<button type="button" class="btn primary" id="mic">${ico('mic')} ${q.best != null ? 'Ещё раз (ASR)' : 'Оценка речи (ASR)'}</button>` : ''}
+      </div>
+      <div id="recOffOut"></div>
       <div id="recres" class="rec-result"></div>
       ${q.best != null ? `<div class="pill ok tnum">Лучший результат: ${q.best}%</div>` : ''}
-      ${ls.i === 0 && q.best == null ? '<p class="hint">Послушайте образец, нажмите кнопку и скажите вслух. 80% и выше — отлично. Если распознаётся не то, говорите чуть медленнее и чётче выделяйте тоны.</p>' : ''}
+      ${ls.i === 0 && q.best == null ? '<p class="hint">Послушайте образец, запишите себя и сравните «Образец → Мой голос» — это работает офлайн и без VPN.</p>' : ''}
     </div>
     <div class="row actions">
       <button type="button" class="btn soft" id="skip">Пропустить</button>
       <button type="button" class="btn ${q.best != null ? 'primary' : ''}" id="next" style="flex:1">${last ? 'К проверке слов' : q.best != null ? 'Дальше' : 'Следующее'} ${ico('arrowR')}</button>
     </div>`;
+  const recOff = document.getElementById('recOff');
+  if (recOff) recOff.onclick = () => recordCompare(q.hz, document.getElementById('recOffOut'), recOff, 'f', () => {
+    const nx = document.getElementById('next');
+    if (nx) nx.classList.add('primary');
+  });
   const mic = document.getElementById('mic');
-  mic.onclick = () => micCheck(q.hz, document.getElementById('recres'), mic, (pct) => {
+  if (mic) mic.onclick = () => micCheck(q.hz, document.getElementById('recres'), mic, (pct) => {
     const first = q.best == null;
     q.best = Math.max(q.best || 0, pct);
     if (first || pct >= q.best) {
-      mic.innerHTML = `${ico('mic')} Ещё раз`;
+      mic.innerHTML = `${ico('mic')} Ещё раз (ASR)`;
       const nx = document.getElementById('next');
       nx.classList.add('primary');
       nx.innerHTML = `${last ? 'К проверке слов' : 'Дальше'} ${ico('arrowR')}`;
