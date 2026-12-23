@@ -1,11 +1,11 @@
 // Офлайн-кэш: сайт работает без интернета после первого открытия.
 // Основные файлы: сначала сеть (свежие обновления), при офлайне — кэш.
 // Нейро-аудио (audio/*.mp3): кэш-сначала в отдельном постоянном кэше (мгновенный повтор и офлайн).
-const VERSION = 'zh-daily-v30';
+const VERSION = 'zh-daily-v31';
 const AUDIO_CACHE = 'zh-daily-audio-v1';
 const FILES = [
-  './', 'index.html', 'style.css', 'data.js', 'data-hsk34.js', 'data-hsk5.js', 'examples.js',
-  'course-hsk1.js', 'course-hsk2.js', 'course-hsk3.js', 'course-hsk4.js', 'course-hsk5.js',
+  './', 'index.html', 'style.css', 'data.js', 'data-hsk34.js', 'data-hsk5.js', 'data-hsk6.js', 'examples.js',
+  'course-hsk1.js', 'course-hsk2.js', 'course-hsk3.js', 'course-hsk4.js', 'course-hsk5.js', 'course-hsk6.js',
   'stories.js', 'audio-manifest.js', 'lessons.js', 'grammar-engine.js', 'app.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
 ];

@@ -91,6 +91,7 @@ const DECKS = {
   hsk3: { name: 'HSK 3', level: 3, words: uniq(parseWords(HSK3 + extraWords(3), 'hsk3')) },
   hsk4: { name: 'HSK 4', level: 4, words: uniq(parseWords(HSK4 + extraWords(4), 'hsk4')) },
   hsk5: { name: 'HSK 5', level: 5, words: uniq(parseWords((typeof HSK5 !== 'undefined' ? HSK5 : '') + extraWords(5), 'hsk5')) },
+  hsk6: { name: 'HSK 6', level: 6, words: uniq(parseWords((typeof HSK6 !== 'undefined' ? HSK6 : '') + extraWords(6), 'hsk6')) },
   life: { name: 'Жизнь в Китае', words: uniq(parseWords(LIFE, 'life')) },
   phr: {
     name: 'Фразы',
@@ -99,7 +100,7 @@ const DECKS = {
     }))),
   },
 };
-const HSK_DECKS = ['hsk1', 'hsk2', 'hsk3', 'hsk4', 'hsk5'];
+const HSK_DECKS = ['hsk1', 'hsk2', 'hsk3', 'hsk4', 'hsk5', 'hsk6'];
 const PRACTICAL_DECKS = ['life', 'phr'];
 const ALL_GRAMMAR = [...GRAMMAR.map((g) => ({ lvl: 2, ...g })), ...GRAMMAR_34];
 const ALL_WORDS = Object.values(DECKS).flatMap((d) => d.words);
@@ -899,7 +900,7 @@ function renderHome() {
     </div>`}
 
     <div class="sec-head">
-      <h2>Путь до HSK 5</h2>
+      <h2>Путь до HSK 6</h2>
       <span class="sec-meta">${doneLessons} из ${totalLessons} уроков</span>
     </div>
     <div class="card">${levelBars()}</div>
@@ -1509,7 +1510,7 @@ function renderGrammarReviewHub(tabBar) {
   gsets.hard = { name: 'Трудные темы', topics: started.filter((g) => S.gram[g.id] && (S.gram[g.id].lapses > 0 || S.gram[g.id].ef < 2.3)) };
   gsets.started = { name: 'Все пройденные темы', topics: started };
   gsets.traps = { name: 'Классические ловушки', topics: all.filter((g) => g.lvl <= S.settings.maxLevel && g.pool.some((e) => makeGramTrap(e, g))) };
-  [1, 2, 3, 4, 5].forEach((lv) => {
+  [1, 2, 3, 4, 5, 6].forEach((lv) => {
     gsets['gst:' + lv] = { name: `HSK ${lv}: пройденные`, topics: started.filter((g) => g.lvl === lv) };
     gsets['gall:' + lv] = { name: `HSK ${lv}: вся грамматика`, topics: all.filter((g) => g.lvl === lv) };
   });
@@ -1522,7 +1523,7 @@ function renderGrammarReviewHub(tabBar) {
   let saved = null; try { saved = localStorage.getItem('zh-review-glesson'); } catch (e) { /* нет хранилища */ }
   const curKey = c.some((L) => L.key === saved) ? saved : (recent[0] || nextLesson()).key;
   const opt = (L) => `<option value="${L.key}" ${L.key === curKey ? 'selected' : ''}>${lessonState(L) ? '✓' : '○'} ${esc(lessonName(L))} · ${esc(L.zh)} (${L.gram.length} тем)</option>`;
-  const groups = [1, 2, 3, 4, 5].map((lv) => `<optgroup label="HSK ${lv}">${c.filter((L) => L.lvl === lv).map(opt).join('')}</optgroup>`).join('');
+  const groups = [1, 2, 3, 4, 5, 6].map((lv) => `<optgroup label="HSK ${lv}">${c.filter((L) => L.lvl === lv).map(opt).join('')}</optgroup>`).join('');
 
   app.innerHTML = `<div class="row between" style="margin-bottom:8px"><h1 style="margin:0">Повтор</h1>${tabBar}</div>
     <p class="lead">Глубокая отработка грамматики: умные пропуски с похожими конструкциями, парные союзы, поиск калек с русского, активный ввод конструкции, порядок слов с лишним словом и перевод предложений.</p>
@@ -1563,7 +1564,7 @@ function renderGrammarReviewHub(tabBar) {
     </div>
 
     <h2>По уровням</h2>
-    <div class="chips">${[1, 2, 3, 4, 5].flatMap((lv) => [gChip('gst:' + lv, gsets['gst:' + lv].name, gsets['gst:' + lv].topics.length), gChip('gall:' + lv, gsets['gall:' + lv].name, gsets['gall:' + lv].topics.length)]).join('')}</div>
+    <div class="chips">${[1, 2, 3, 4, 5, 6].flatMap((lv) => [gChip('gst:' + lv, gsets['gst:' + lv].name, gsets['gst:' + lv].topics.length), gChip('gall:' + lv, gsets['gall:' + lv].name, gsets['gall:' + lv].topics.length)]).join('')}</div>
 
     <h2>По категориям</h2>
     <div class="chips">${GRAM_CATS.map((cat) => gChip('cat:' + cat.id, cat.name, gsets['cat:' + cat.id].topics.length)).join('')}</div>`;
@@ -1602,7 +1603,7 @@ function lessonReviewBox(sets) {
   let saved = null; try { saved = localStorage.getItem('zh-review-lesson'); } catch (e) { /* нет хранилища */ }
   const cur = sets[saved] ? saved : 'lesson:' + (recent[0] || nextLesson()).key;
   const opt = (L) => `<option value="lesson:${L.key}" ${'lesson:' + L.key === cur ? 'selected' : ''}>${lessonState(L) ? '✓' : L.ids.some((id) => S.cards[id]) ? '◐' : '○'} ${esc(lessonName(L))} · ${esc(L.zh)}</option>`;
-  const groups = [1, 2, 3, 4, 5].map((lv) => `<optgroup label="HSK ${lv}">${c.filter((L) => L.lvl === lv).map(opt).join('')}</optgroup>`).join('');
+  const groups = [1, 2, 3, 4, 5, 6].map((lv) => `<optgroup label="HSK ${lv}">${c.filter((L) => L.lvl === lv).map(opt).join('')}</optgroup>`).join('');
   return `${recent.length ? `<div class="chips" style="margin-bottom:10px">${recent.map((L) => chip('lesson:' + L.key, { name: `HSK${L.lvl} · ${L.num}${L.part ? '.' + L.part : ''} ${L.zh}`, words: sets['lesson:' + L.key].words })).join('')}</div>` : ''}
     <div class="row lesson-pick" style="margin-top:0"><select id="lsel" aria-label="Урок">${groups}</select><button type="button" class="btn primary" id="lgo">Повторить слова</button></div>
     <p class="muted small" style="margin:8px 0 0">✓ пройден · ◐ слова уже в карточках · ○ ещё не начат</p>`;
@@ -2679,7 +2680,7 @@ function renderSettings() {
     <div class="card">
       <div class="field">
         <label class="lbl" for="ml">Учить слова до уровня</label>
-        <select id="ml">${[1, 2, 3, 4, 5].map((l) => `<option value="${l}" ${st.maxLevel === l ? 'selected' : ''}>HSK ${l}</option>`).join('')}</select>
+        <select id="ml">${[1, 2, 3, 4, 5, 6].map((l) => `<option value="${l}" ${st.maxLevel === l ? 'selected' : ''}>HSK ${l}</option>`).join('')}</select>
         <p class="hint-sub">Слова всё равно идут по порядку с HSK 1 — это просто потолок.</p>
       </div>
       <div class="field">
