@@ -165,6 +165,7 @@ function renderDialogReview(n) {
       S.dlgRev = S.dlgRev || {};
       S.dlgRev[L.key] = { step: (rev.step || 0) + 1, last: todayKey() };
       today().rev = (today().rev || 0) + 1;
+      today().dlgDone = true;
       save();
       toast('Отлично! Диалог закреплён');
       location.hash = '#/';
