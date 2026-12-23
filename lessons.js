@@ -88,11 +88,11 @@ function renderLessons(arg) {
   const c = course();
   const next = nextLesson();
   const done = c.filter(lessonState);
-  const stats = [1, 2, 3, 4, 5].map(levelStats);
+  const stats = [1, 2, 3, 4, 5, 6].map(levelStats);
   const allWords = stats.reduce((a, x) => a + x.words, 0), allLearn = stats.reduce((a, x) => a + x.learning, 0);
   const last = done.map((L) => lessonState(L).date).sort().pop();
   app.innerHTML = `<h1>Уроки</h1>
-    <p class="lead">Курс по учебникам <b>HSK Standard Course 1–5</b>: те же темы, слова и грамматика, объяснения на русском. Уроки HSK 4–5 разделены на две части.</p>
+    <p class="lead">Курс по учебникам <b>HSK Standard Course 1–6</b>: те же темы, слова и грамматика, объяснения на русском. Уроки HSK 4–6 разделены на две части.</p>
     ${nextLessonCard()}
     <div class="card">
       <div class="row between" style="margin-bottom:12px">
@@ -114,7 +114,7 @@ function renderLessons(arg) {
       <h2>Все уровни</h2>
       <span class="sec-meta">${c.length} уроков</span>
     </div>
-    ${[1, 2, 3, 4, 5].map((lv) => {
+    ${[1, 2, 3, 4, 5, 6].map((lv) => {
       const st = stats[lv - 1];
       const open = next.lvl === lv;
       return `<details class="gram" ${open ? 'open' : ''}>
