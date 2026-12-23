@@ -588,7 +588,7 @@ function router() {
   const [, page = '', arg] = location.hash.split('/');
   const curTab = page || 'home';
   document.querySelectorAll('[data-tab]').forEach((a) => a.classList.toggle('active', a.dataset.tab === curTab));
-  setFocus((page === 'lessons' && arg === 'go') || (page === 'review' && (arg === 'go' || arg === 'gram')), page === 'review' ? '#/review' : '#/lessons');
+  setFocus((page === 'lessons' && arg === 'go') || (page === 'review' && (arg === 'go' || arg === 'gram' || arg === 'all')), page === 'review' ? '#/review' : '#/lessons');
   stopSpeech();
   const routeKey = page + '/' + (arg || '');
   (routes[page] || renderHome)(arg);
@@ -636,14 +636,14 @@ function buildDailyPlan() {
   const dlgDue = dueDialogLessons();
   const tonesToday = t.tones || 0;
   const items = [];
-  // 1. Карточки (лимит 30 за заход)
-  const cardsDone = totalCards === 0 || t.rev >= DAILY_CARD_LIMIT;
+  // 1. Общий повтор (слова + тоны + грамматика в одном месте)
+  const mixDone = !!t.mixDone || (totalCards === 0 && tonesToday >= 5);
   items.push({
-    done: cardsDone,
-    title: 'Карточки',
-    sub: totalCards === 0 ? 'Всё повторено' : totalCards > DAILY_CARD_LIMIT ? `${DAILY_CARD_LIMIT} из ${totalCards} · ~5 мин` : `${totalCards} шт · ~${Math.max(1, Math.round(totalCards * 0.25))} мин`,
-    href: '#/learn',
-    ic: 'cards',
+    done: mixDone,
+    title: 'Общий повтор (слова + тоны + грамматика)',
+    sub: mixDone ? 'Готово на сегодня' : S.mixDraft ? `Продолжить · осталось ${S.mixDraft.items.length - S.mixDraft.i}` : '18 заданий в одной ленте · ~7 мин',
+    href: '#/review/all',
+    ic: 'repeat',
   });
   // 2. Урок (День А или День Б)
   const isPartB = draft && draft.step >= 2;
@@ -1310,6 +1310,7 @@ function mountResume(kind) {
   };
 }
 function renderReview(arg) {
+  if (arg === 'all') return renderUnifiedReview();
   if (arg === 'go' && !rv && S.reviewDraft) rv = S.reviewDraft;
   if (arg === 'gram' && !grv && S.gramDraft) { grv = S.gramDraft; grv.state = null; }
   if (arg === 'go' && rv) return drawReviewCard();
@@ -1350,6 +1351,19 @@ function renderReview(arg) {
   const restDates = dates.length - topDates.length;
   app.innerHTML = `<div class="row between" style="margin-bottom:8px"><h1 style="margin:0">Повтор</h1>${tabBar}</div>
     <p class="lead">Тренировка слов с выбором формата. Ошибки попадают в «Ошибки в повторе», а начатые слова — в ближайшее основное повторение.</p>
+    <div class="card plan-card" style="margin-bottom:14px">
+      <div class="row between" style="gap:10px;flex-wrap:wrap">
+        <div>
+          <div class="eyebrow">Всё в одном месте</div>
+          <b>Общий повтор: слова + тоны + грамматика</b>
+          <div class="muted small">Одна лента из ~18 заданий без переключений между разделами</div>
+        </div>
+        <div class="row" style="gap:8px">
+          ${S.mixDraft ? `<button type="button" class="btn primary" id="mixResume">${ico('repeat')} Продолжить (${S.mixDraft.items.length - S.mixDraft.i})</button><button type="button" class="btn soft" id="mixNew">Заново</button>`
+            : `<button type="button" class="btn primary" id="mixNew">${ico('spark')} Начать общий повтор</button>`}
+        </div>
+      </div>
+    </div>
     <div class="card">
       <div class="row between" style="gap:10px;margin-bottom:10px">
         <span class="small muted" style="font-weight:600">Формат:</span>
@@ -1379,6 +1393,10 @@ function renderReview(arg) {
     <div class="chips">${SITUATIONS.map((s) => chip('sit:' + s.id, sets['sit:' + s.id])).join('')}</div>`;
   app.querySelectorAll('#rvTab [data-rt]').forEach((b) => { b.onclick = () => { reviewTab = b.dataset.rt; renderReview(); }; });
   mountResume('words');
+  const mn = document.getElementById('mixNew');
+  if (mn) mn.onclick = () => startUnifiedReview(18);
+  const mr = document.getElementById('mixResume');
+  if (mr) mr.onclick = () => { mrv = S.mixDraft; location.hash = '#/review/all'; };
   app.querySelectorAll('#rmode [data-rm]').forEach((b) => { b.onclick = () => { S.settings.reviewMode = b.dataset.rm; save(); renderReview(); }; });
   app.querySelectorAll('#rsize [data-n]').forEach((b) => { b.onclick = () => { S.settings.reviewSize = +b.dataset.n; save(); renderReview(); }; });
   document.getElementById('rretry').onchange = (e) => { S.settings.retryUntilRight = e.target.checked; save(); };
@@ -1653,6 +1671,230 @@ function nextReview(forceDrop = false) {
 document.addEventListener('keydown', (e) => {
   if (location.hash === '#/review/go' && rv && rv.state !== 'ask' && e.key === 'Enter' && !e.target.matches('button,input')) { e.preventDefault(); nextReview(); }
 });
+
+/* ================= Общий повтор (слова + тоны + грамматика в одной ленте) ================= */
+let mrv = null;
+function saveMixDraft() {
+  if (mrv && mrv.i < mrv.items.length) S.mixDraft = JSON.parse(JSON.stringify({ ...mrv, revealed: false, gState: null, tChosen: null }));
+  else delete S.mixDraft;
+  save();
+}
+function makeMixToneItem(len) {
+  let pool = TONE_POOL.filter((w) => [...w.hz].length === len);
+  const conf = topToneConfusion();
+  if (conf && Math.random() < 0.5) {
+    const [a] = conf.pair.split('->').map(Number);
+    const targeted = pool.filter((w) => tonesOf(w.py).includes(a));
+    if (targeted.length) pool = targeted;
+  }
+  const w = pick(pool);
+  const right = tonesOf(w.py).join('-');
+  const opts = new Set([right]);
+  const allowed = len === 1 ? [1, 2, 3, 4] : [1, 2, 3, 4, 5];
+  while (opts.size < 4) {
+    const t = tonesOf(w.py).map((x) => x);
+    const k = Math.floor(Math.random() * len);
+    t[k] = pick(allowed.filter((a) => a !== t[k] && !(k === 0 && a === 5)));
+    if (t.join('-') !== '3-3') opts.add(t.join('-'));
+  }
+  return { kind: 'tone', wId: w.id, len, right, opts: shuffle([...opts]), gender: pick(['f', 'm']) };
+}
+function startUnifiedReview(size = 18) {
+  const nWords = Math.round(size * 0.5);
+  const nGram = Math.round(size * 0.28);
+  const nTones = Math.max(2, size - nWords - nGram);
+
+  // 1. Слова: сначала просроченные, затем ошибки, затем изученные, иначе HSK 1
+  const wPool = [];
+  const addW = (arr) => arr.forEach((w) => { if (w && !wPool.includes(w)) wPool.push(w); });
+  addW(shuffle(dueCards()));
+  addW((S.mistakes || []).map((id) => WORD_BY_ID[id]).filter(Boolean));
+  addW(shuffle(enabledWords().filter((w) => S.cards[w.id])));
+  if (wPool.length < nWords) addW(shuffle(DECKS.hsk1.words));
+  const wordItems = wPool.slice(0, nWords).map((w) => ({ kind: 'word', id: w.id, wmode: pick(['listen', 'speak']) }));
+
+  // 2. Грамматика: просроченные темы → начатые → первые уроки HSK 1
+  let gramItems = [];
+  if (typeof buildGramDrill === 'function' && typeof gramTopics === 'function') {
+    let gTopics = typeof dueGram === 'function' ? dueGram() : [];
+    if (!gTopics.length && typeof startedGram === 'function') gTopics = startedGram();
+    if (!gTopics.length) gTopics = gramTopics().filter((g) => g.lvl === 1).slice(0, 4);
+    if (gTopics.length) {
+      const tasks = buildGramDrill(gTopics, { diff: S.settings.gramDiff || 'normal', size: nGram });
+      gramItems = tasks.map((task) => ({ kind: 'gram', task }));
+    }
+  }
+
+  // 3. Тоны: пополам 1 слог и 2 слога
+  const toneItems = [];
+  for (let i = 0; i < nTones; i++) toneItems.push(makeMixToneItem(i % 2 === 0 ? 1 : 2));
+
+  // Чередуем в единой ленте
+  const items = [];
+  let wi = 0, gi = 0, ti = 0;
+  while (wi < wordItems.length || gi < gramItems.length || ti < toneItems.length) {
+    if (wi < wordItems.length) items.push(wordItems[wi++]);
+    if (wi < wordItems.length) items.push(wordItems[wi++]);
+    if (ti < toneItems.length) items.push(toneItems[ti++]);
+    if (gi < gramItems.length) items.push(gramItems[gi++]);
+  }
+  mrv = { items, i: 0, stats: { w: 0, wOk: 0, g: 0, gOk: 0, t: 0, tOk: 0 }, revealed: false, gState: null, tChosen: null };
+  saveMixDraft();
+  if (location.hash === '#/review/all') renderUnifiedReview();
+  else location.hash = '#/review/all';
+}
+function renderUnifiedReview() {
+  if (!mrv && S.mixDraft) mrv = S.mixDraft;
+  if (!mrv) { startUnifiedReview(18); return; }
+  if (mrv.i >= mrv.items.length) {
+    if (S.mixDraft) { delete S.mixDraft; }
+    today().mixDone = true;
+    save();
+    const st = mrv.stats;
+    app.innerHTML = `<div class="card empty">
+      <div class="empty-badge">${ico('trophy')}</div>
+      <h2>Общий повтор готов!</h2>
+      <div class="row center" style="gap:8px;margin:6px 0 12px;flex-wrap:wrap">
+        <span class="pill tnum">Слова: ${st.wOk}/${st.w}</span>
+        ${st.g ? `<span class="pill tnum">Грамматика: ${st.gOk}/${st.g}</span>` : ''}
+        <span class="pill tnum">Тоны: ${st.tOk}/${st.t}</span>
+      </div>
+      <p class="muted small">Все результаты записаны в интервалы повторения и статистику.</p>
+      <div class="row center" style="margin-top:10px;gap:8px">
+        <button type="button" class="btn primary" id="mixAgain">${ico('repeat')} Ещё микс</button>
+        <a class="btn soft" href="#/">На главную</a>
+      </div>
+    </div>`;
+    document.getElementById('mixAgain').onclick = () => startUnifiedReview(18);
+    mrv = null;
+    return;
+  }
+
+  const item = mrv.items[mrv.i];
+  const pct = Math.round((mrv.i / Math.max(1, mrv.items.length)) * 100);
+  const kindMeta = {
+    word: { label: 'Слово', cls: 't-teal' },
+    tone: { label: 'Тоны', cls: 't-amber' },
+    gram: { label: 'Грамматика', cls: 't-indigo' },
+  }[item.kind];
+  const topBar = `<div class="progress"><div style="width:${pct}%"></div></div>
+    <div class="row between" style="margin-bottom:10px">
+      <span class="task-pill ${kindMeta.cls}">${kindMeta.label}</span>
+      <span class="muted small tnum">${mrv.i + 1} из ${mrv.items.length}</span>
+    </div>`;
+
+  if (item.kind === 'word') {
+    const w = WORD_BY_ID[item.id];
+    const rvOn = !!mrv.revealed;
+    const isListen = item.wmode === 'listen';
+    const pyLine = `<div class="py ${rvOn ? 'reveal-in' : ''}">${colorPinyin(w.py)}</div>`;
+    const front = isListen
+      ? (rvOn ? `${hanziDisplay(w.hz)}${pyLine}<div class="ru reveal-in">${esc(w.ru)}</div>`
+        : `<div class="row center">${playBtn(w.hz, 'big')}${slowBtn(w.hz, '')}</div><div class="hint">Послушайте и вспомните значение</div>`)
+      : `<div class="prompt">${esc(w.ru)}</div>${rvOn ? `<div class="reveal-in">${hanziDisplay(w.hz)}${pyLine}</div>` : '<div class="hint">Скажите вслух по-китайски, затем проверьте</div>'}`;
+    app.innerHTML = `${topBar}
+      <div class="card flash">
+        ${front}
+        ${rvOn ? `<div class="row center" style="margin-top:6px">${playBtn(w.hz)}${slowBtn(w.hz)}</div>` : ''}
+      </div>
+      <div class="actions">
+        ${rvOn ? `<div class="grades">
+          <button type="button" class="again" data-mg="0">Снова<small>${nextIvLabel(w.id, 0)}</small></button>
+          <button type="button" class="hard" data-mg="1">Трудно<small>${nextIvLabel(w.id, 1)}</small></button>
+          <button type="button" class="good" data-mg="2">Хорошо<small>${nextIvLabel(w.id, 2)}</small></button>
+          <button type="button" class="easy" data-mg="3">Легко<small>${nextIvLabel(w.id, 3)}</small></button>
+        </div>` : `<button type="button" class="btn primary big" id="mixRev">Показать ответ</button>`}
+      </div>`;
+    if (!rvOn && isListen && S.settings.autoplay) speak(w.hz);
+    if (rvOn && !isListen && S.settings.autoplay) speak(w.hz);
+    const rb = document.getElementById('mixRev');
+    if (rb) rb.onclick = () => { mrv.revealed = true; renderUnifiedReview(); };
+    app.querySelectorAll('[data-mg]').forEach((b) => {
+      b.onclick = () => {
+        const g = +b.dataset.mg;
+        grade(w.id, g);
+        mrv.stats.w++;
+        if (g >= 2) mrv.stats.wOk++;
+        mrv.revealed = false; mrv.i++;
+        saveMixDraft();
+        renderUnifiedReview();
+      };
+    });
+    return;
+  }
+
+  if (item.kind === 'tone') {
+    const w = WORD_BY_ID[item.wId];
+    const ch = mrv.tChosen;
+    const lbl = (s) => s.split('-').map((n) => `<span class="t${n}">${n === '5' ? '0' : n}</span>`).join(' ');
+    app.innerHTML = `${topBar}
+      <div class="card flash" style="min-height:auto;padding-top:26px">
+        <div class="muted small">Послушайте (${item.gender === 'm' ? 'мужской' : 'женский'} голос) и выберите тоны</div>
+        <div class="row center" style="margin:6px 0 8px">${playBtn(w.hz, 'big', item.gender)}${slowBtn(w.hz)}</div>
+        <div class="tones-opts">
+          ${item.opts.map((o) => {
+            let c = '';
+            if (ch) { if (o === item.right) c = 'right'; else if (o === ch) c = 'wrong'; }
+            return `<button type="button" data-mt="${o}" class="${c}" ${ch ? 'disabled' : ''}><span>${lbl(o)}</span><span>${o.split('-').map((n) => toneSvg(+n, 30)).join('')}</span></button>`;
+          }).join('')}
+        </div>
+        ${ch ? `<div class="reveal-in" style="margin-top:10px;width:100%">
+          ${hanziDisplay(w.hz, { sm: true })}
+          <div class="py" style="font-size:20px;margin-top:4px">${colorPinyin(w.py)}</div>
+          <div style="margin-top:2px;font-weight:560">${esc(w.ru)}</div>
+        </div>` : ''}
+      </div>
+      ${ch ? `<div class="actions"><button type="button" class="btn primary big" id="mixNext">Дальше ${ico('arrowR')}</button></div>` : ''}`;
+    if (!ch) speak(w.hz, undefined, null, item.gender);
+    app.querySelectorAll('[data-mt]').forEach((b) => {
+      b.onclick = () => {
+        mrv.tChosen = b.dataset.mt;
+        S.tones.total++;
+        today().tones = (today().tones || 0) + 1;
+        mrv.stats.t++;
+        if (mrv.tChosen === item.right) { S.tones.right++; mrv.stats.tOk++; }
+        else {
+          S.tones.matrix = S.tones.matrix || {};
+          item.right.split('-').forEach((rt, idx) => {
+            const ct = mrv.tChosen.split('-')[idx];
+            if (ct && ct !== rt) S.tones.matrix[`${rt}->${ct}`] = (S.tones.matrix[`${rt}->${ct}`] || 0) + 1;
+          });
+        }
+        save();
+        renderUnifiedReview();
+        speak(w.hz, undefined, null, item.gender);
+      };
+    });
+    const nx = document.getElementById('mixNext');
+    if (nx) nx.onclick = () => { mrv.tChosen = null; mrv.i++; saveMixDraft(); renderUnifiedReview(); };
+    return;
+  }
+
+  // Грамматика
+  const t = item.task;
+  const answered = mrv.gState !== null;
+  const { cardHtml, actionsHtml } = renderGramTaskCard(t, mrv.gState);
+  app.innerHTML = `${topBar}<div class="card">${cardHtml}</div><div class="row actions">${actionsHtml}</div>`;
+  bindGramTaskEvents(t, answered, {
+    onRedraw: renderUnifiedReview,
+    onFinish: (ok) => {
+      const cleanOk = ok && !(t.tries > 0);
+      mrv.gState = ok;
+      mrv.stats.g++;
+      if (cleanOk) mrv.stats.gOk++;
+      if (t.gId && typeof recordGramResult === 'function') recordGramResult(t.gId, cleanOk);
+      today().rev = (today().rev || 0) + 1;
+      save();
+      renderUnifiedReview();
+      speak(t.ex[0]);
+    },
+  });
+  const nx = document.getElementById('next');
+  if (nx) {
+    nx.focus();
+    nx.onclick = () => { mrv.gState = null; mrv.i++; saveMixDraft(); renderUnifiedReview(); };
+  }
+}
 
 /* ---------- Истории (Graded Readers HSK 1–4) ---------- */
 let storyFilter = 'all';
