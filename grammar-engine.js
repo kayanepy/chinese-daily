@@ -217,6 +217,21 @@ function recordGramResult(gId, ok) {
 }
 
 /* ================= Вспомогательные функции генерации ================= */
+const INTERCHANGEABLE = [
+  ['很', '真', '太', '非常', '挺', '有点儿', '最', '特别', '比较', '十分', '极了', '更', '越来越', '尤其', '左右', '大概', '差不多'],
+  ['会', '能', '可以', '要', '想', '应该', '敢', '可能', '得', '值得', '愿意'],
+  ['还', '再', '又', '也', '仍然', '往往', '偶尔'],
+  ['就', '才', '刚', '刚才', '已经', '正在', '先', '接着', '本来', '原来'],
+  ['吗', '吧', '呢', '好吗', '啊', '什么的'],
+  ['如果', '要是', '只要', '只有', '假如', '无论', '不管', '即使'],
+  ['不', '没', '没有', '别', '不是', '从来', '并'],
+  ['往', '向', '朝', '对', '离', '在', '从', '到', '对于', '关于', '和', '跟', '给', '为了', '通过', '随着', '按照', '以', '由', '使', '让', '被', '把', '比'],
+  ['因为', '由于', '所以', '于是', '虽然', '尽管', '但是', '可是', '不过', '然而', '而且', '或者', '还是'],
+  ['什么', '哪儿', '谁', '几', '多少', '怎么', '怎么样', '多', '究竟', '到底', '是不是', '是否', '难道'],
+  ['完', '好', '过', '了', '着', '起来', '出来', '回来', '得', '地', '的'],
+  ['一下', '次', '趟', '遍', '下', '上', '个', '每', '第', '前', '的时候', '都'],
+  ['是', '有', '比', '一样', '倍'],
+];
 function confusableKeys(key, maxLvl, sentence) {
   const out = [];
   const add = (k) => {
@@ -225,16 +240,17 @@ function confusableKeys(key, maxLvl, sentence) {
     if (key.includes(k) || k.includes(key)) return;
     out.push(k);
   };
-  // 1. Сначала берём из групп путаницы (самые правдоподобные ловушки)
-  const fromGroups = [];
-  GRAM_CONFUSE.forEach((grp) => { if (grp.includes(key)) grp.forEach((x) => { if (x !== key) fromGroups.push(x); }); });
-  shuffle(fromGroups).forEach(add);
-  // 2. Если не хватает до 3 дистракторов — добираем из ключей того же уровня и близкой длины
-  if (out.length < 3) {
+  // Слова из одной группы путаницы часто ОБА подходят по смыслу (很/真/太, 会/能/可以, 就/才…),
+  // из-за чего верный ответ засчитывался как ошибка. Поэтому берём только явно другие по функции конструкции.
+  const near = new Set();
+  [...GRAM_CONFUSE, ...INTERCHANGEABLE].forEach((grp) => { if (grp.includes(key)) grp.forEach((x) => near.add(x)); });
+  const add0 = add;
+  const addFar = (k) => { if (!near.has(k)) add0(k); };
+  {
     const lvlKeys = [...new Set(COURSE.filter((x) => x.lvl <= Math.max(1, maxLvl)).flatMap((x) => x.gram.map((g) => g.k)).filter(Boolean))];
     const sameLen = shuffle(lvlKeys.filter((k) => k.length === key.length));
     const rest = shuffle(lvlKeys.filter((k) => k.length !== key.length));
-    [...sameLen, ...rest].forEach(add);
+    [...sameLen, ...rest].forEach(addFar);
   }
   return out.slice(0, 3);
 }
@@ -437,7 +453,7 @@ function makeTopicTasks(topic, opts = {}) {
 
   const tryGapPick = () => {
     if (!topic.k) return false;
-    return take((e) => e[0].includes(topic.k), (e) => {
+    return take((e) => e[0].split(topic.k).length === 2, (e) => {
       const dist = confusableKeys(topic.k, topic.lvl || 2, e[0]);
       if (dist.length < 2) return null;
       return { type: 'gap', ex: e, key: topic.k, text: e[0].replace(topic.k, '＿＿'), opts: shuffle([topic.k, ...dist]), title: safeRuleLabel(topic, true) };
@@ -446,7 +462,7 @@ function makeTopicTasks(topic, opts = {}) {
 
   const tryGapType = () => {
     if (!topic.k) return false;
-    return take((e) => e[0].includes(topic.k), (e) => {
+    return take((e) => e[0].split(topic.k).length === 2, (e) => {
       const wObj = ALL_WORDS.find((w) => w.hz === topic.k);
       return {
         type: 'gap_type', ex: e, key: topic.k, keyPy: wObj ? wObj.py : '',
@@ -484,10 +500,12 @@ function makeTopicTasks(topic, opts = {}) {
     if (tasks.length < count) pickOne([trySpotErr, () => tryOrder(true), tryPairGap, tryTranslate]);
     if (tasks.length < count) pickOne([tryTranslate, tryGapType, () => tryOrder(true), tryGapPick]);
   } else {
-    if (tasks.length < count) pickOne([tryPairGap, trySpotErr, tryGapPick]);
-    if (tasks.length < count) pickOne([tryGapType, () => tryOrder(true), tryGapPick]);
-    if (tasks.length < count) pickOne([tryTranslate, () => tryOrder(true), trySpotErr, tryGapType]);
-    if (tasks.length < count) pickOne([tryGapPick, () => tryOrder(false), tryTranslate]);
+    // Обычный режим — просто и однозначно: выбор конструкции → сборка фразы из плиток → найди ошибку.
+    // Свободный ввод перевода только в «Сложном» режиме.
+    if (tasks.length < count) pickOne([tryGapPick, tryPairGap, trySpotErr]);
+    if (tasks.length < count) pickOne([() => tryOrder(false), tryGapPick, trySpotErr]);
+    if (tasks.length < count) pickOne([trySpotErr, tryGapPick, () => tryOrder(false)]);
+    if (tasks.length < count) pickOne([() => tryOrder(false), tryGapPick]);
   }
   return tasks;
 }
@@ -522,10 +540,22 @@ function topicsForRefGrammar(g) {
 }
 
 /* Проверка ввода конструкции / перевода предложения */
-function checkGramTyping(input, targetHz, targetPy) {
+// Слова, которые русский перевод часто «теряет» (очень, тоже, все, частицы, местоимение-подлежащее)
+const SOFT_HZ = ['非常', '很', '真', '太', '都', '也', '啊', '吧', '呀', '呢', '我', '你', '他', '她', '们'];
+function softNorm(s, keep) {
+  let x = normHz(s).replace(/[\s，。！？、,.!?；;：:"“”«»…—-]/g, '');
+  for (const w of SOFT_HZ) if (!(keep && keep.includes(w))) x = x.split(w).join('');
+  return x;
+}
+function checkGramTyping(input, targetHz, targetPy, keep) {
   const raw = input.trim();
   if (!raw) return false;
-  if (/[\u4e00-\u9fff]/.test(raw)) return normHz(raw) === normHz(targetHz);
+  if (/[\u4e00-\u9fff]/.test(raw)) {
+    if (normHz(raw).replace(/[\s，。！？、,.!?]/g, '') === normHz(targetHz).replace(/[\s，。！？、,.!?]/g, '')) return true;
+    // Полное предложение: прощаем пропуск/добавление «очень», «тоже», частиц и местоимений, если ключ темы на месте
+    if (hzOnly(targetHz).length >= 3) return softNorm(raw, keep) === softNorm(targetHz, keep) && (!keep || raw.includes(keep));
+    return false;
+  }
   if (S.settings.hanziOnly) return false;
   if (!targetPy) return false;
   const inp = raw.toLowerCase().replace(/v/g, 'u').replace(/ü/g, 'u').replace(/[\s'’.,!?。，！？…—-]/g, '');
@@ -556,6 +586,10 @@ function renderGramTaskCard(t, state, opts = {}) {
     ? `<div class="rule-hint reveal-in"><div class="small" style="color:var(--text-2)">${t.ruleHtml}</div></div>` : '';
 
   let body = '';
+  if (t.type === 'order' && t.pool && t.picked) {
+    // после восстановления черновика (JSON) ссылки теряются — восстанавливаем по содержимому
+    t.picked = t.picked.map((p) => t.pool.find((q) => q.c === p.c && q.i === p.i) || p);
+  }
   if (t.type === 'order') {
     if (!t.pool) {
       const base = t.chunks.map((c, i) => ({ c, i }));
@@ -608,11 +642,11 @@ function renderGramTaskCard(t, state, opts = {}) {
   } else if (t.type === 'listen') {
     body = `<div class="muted small" style="text-align:center">Послушайте фразу и выберите перевод</div>
       <div class="row center" style="margin:14px 0 16px">${playBtn(t.ex[0], 'big')}${slowBtn(t.ex[0])}</div>
-      <div class="pick-opts">${t.opts.map((o, j) => `<button type="button" class="${answered ? (o === t.ex ? 'right' : j === t.chosen ? 'wrong' : '') : ''}" style="font-size:15.5px;font-weight:520" data-pick="${j}" ${answered ? 'disabled' : ''}>${esc(o[2])}</button>`).join('')}</div>`;
+      <div class="pick-opts">${t.opts.map((o, j) => `<button type="button" class="${answered ? (o[0] === t.ex[0] ? 'right' : j === t.chosen ? 'wrong' : '') : ''}" style="font-size:15.5px;font-weight:520" data-pick="${j}" ${answered ? 'disabled' : ''}>${esc(o[2])}</button>`).join('')}</div>`;
   } else {
     body = `<div class="muted small">Как сказать по-китайски?</div>
       <div style="font-size:21px;font-weight:700;letter-spacing:-0.02em;margin:8px 0 14px">${esc(t.ex[2])}</div>
-      <div class="pick-opts">${t.opts.map((o, j) => `<button type="button" class="hz ${answered ? (o === t.ex ? 'right' : j === t.chosen ? 'wrong' : '') : ''}" data-pick="${j}" ${answered ? 'disabled' : ''}>${esc(o[0])}</button>`).join('')}</div>`;
+      <div class="pick-opts">${t.opts.map((o, j) => `<button type="button" class="hz ${answered ? (o[0] === t.ex[0] ? 'right' : j === t.chosen ? 'wrong' : '') : ''}" data-pick="${j}" ${answered ? 'disabled' : ''}>${esc(o[0])}</button>`).join('')}</div>`;
   }
 
   let diffHtml = '';
@@ -645,6 +679,14 @@ function renderGramTaskCard(t, state, opts = {}) {
   return { cardHtml: `${ruleBadge}${ruleHintBox}${body}${solution}`, actionsHtml };
 }
 
+// Время можно ставить и до, и после подлежащего: 我今天去 = 今天我去
+const TIME_CHUNK = /^(今天|明天|昨天|现在|晚上|早上|上午|下午|中午|每天|今年|明年|去年|刚才|以后|以前|周末|星期[一二三四五六日天]|[一二三四五六七八九十两\d]+点(半|[一二三四五六七八九十]+分)?)$/;
+function orderOk(seq, target) {
+  if (seq.join('') === target.join('')) return true;
+  const strip = (a) => a.filter((c) => !TIME_CHUNK.test(c)).join('');
+  if (strip(seq) !== strip(target) || strip(seq) === seq.join('')) return false;
+  return seq.every((c, i) => !TIME_CHUNK.test(c) || i <= 1 || target[i] === c);
+}
 function bindGramTaskEvents(t, answered, callbacks) {
   const { onRedraw, onFinish } = callbacks;
   const tr = document.getElementById('toggleRule');
@@ -660,7 +702,7 @@ function bindGramTaskEvents(t, answered, callbacks) {
   const rs = document.getElementById('reset');
   if (rs) rs.onclick = () => { t.picked = []; onRedraw(); };
   const co = document.getElementById('checkOrder');
-  if (co) co.onclick = () => onFinish(t.picked.map((p) => p.c).join('') === t.chunks.join(''), t.picked.map((p) => p.c).join(''));
+  if (co) co.onclick = () => onFinish(orderOk(t.picked.map((p) => p.c), t.chunks), t.picked.map((p) => p.c).join(''));
 
   app.querySelectorAll('[data-gap]').forEach((b) => {
     b.onclick = () => {
@@ -679,7 +721,7 @@ function bindGramTaskEvents(t, answered, callbacks) {
   app.querySelectorAll('[data-pick]').forEach((b) => {
     b.onclick = () => {
       t.chosen = +b.dataset.pick;
-      onFinish(t.opts[t.chosen] === t.ex, t.type === 'listen' ? t.opts[t.chosen][2] : t.opts[t.chosen][0]);
+      onFinish(t.opts[t.chosen][0] === t.ex[0], t.type === 'listen' ? t.opts[t.chosen][2] : t.opts[t.chosen][0]);
     };
   });
 
@@ -691,13 +733,15 @@ function bindGramTaskEvents(t, answered, callbacks) {
       const targetPy = t.type === 'gap_type' ? t.keyPy : t.ex[1];
       const check = () => {
         if (!inp.value.trim()) return;
-        if (checkGramTyping(inp.value, targetHz, targetPy)) {
+        if (checkGramTyping(inp.value, targetHz, targetPy, t.type === 'translate' ? t.key : null)) {
           onFinish(true, inp.value.trim());
         } else {
           t.tries = (t.tries || 0) + 1;
           t.lastInput = inp.value.trim();
           const fb = document.getElementById('gfb');
-          if (fb) fb.innerHTML = wrongMsg(inp.value, { hz: targetHz, py: targetPy || '' });
+          if (fb) fb.innerHTML = wrongMsg(inp.value, { hz: targetHz, py: targetPy || '' }) + (t.type === 'translate' ? ` <div style="margin-top:8px">Эталон: <span class="hz">${esc(targetHz)}</span> <button type="button" class="btn-link-sm" id="gmine">Мой вариант тоже верный</button></div>` : '');
+          const mine = document.getElementById('gmine');
+          if (mine) mine.onclick = () => { t.tries = 0; onFinish(true, t.lastInput); };
           inp.select();
         }
       };

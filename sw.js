@@ -1,7 +1,7 @@
 // Офлайн-кэш: сайт работает без интернета после первого открытия.
 // Основные файлы: сначала сеть (свежие обновления), при офлайне — кэш.
 // Нейро-аудио (audio/*.mp3): кэш-сначала в отдельном постоянном кэше (мгновенный повтор и офлайн).
-const VERSION = 'zh-daily-v19';
+const VERSION = 'zh-daily-v20';
 const AUDIO_CACHE = 'zh-daily-audio-v1';
 const FILES = [
   './', 'index.html', 'style.css', 'data.js', 'data-hsk34.js', 'examples.js',
