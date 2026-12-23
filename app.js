@@ -322,11 +322,12 @@ function speak(text, rate, btn, gender = 'f') {
   }
   speakTTS(clean, rate, btn);
 }
-function speakSequence(items, rowSelector, btn, idleHtml) {
+function speakSequence(items, rowSelector, btn, idleHtml, opts = {}) {
   if (activeSeq && activeSeq.btn === btn) { stopSpeech(); return; }
   stopSpeech();
   const list = items.map((x) => (typeof x === 'string' ? { text: x, gender: 'f' } : x));
   if (!list.length) return;
+  const shadowing = !!opts.shadowing;
   const seq = { btn, idleHtml };
   activeSeq = seq;
   if (btn) btn.innerHTML = `${ico('stop', 'fill')} Остановить`;
@@ -337,7 +338,18 @@ function speakSequence(items, rowSelector, btn, idleHtml) {
     rows.forEach((r, j) => r.classList.toggle('is-speaking', j === idx));
     const item = list[idx];
     const clean = String(item.text).replace(/…/g, '').trim();
-    const next = () => { if (activeSeq === seq) seqTimer = setTimeout(() => step(idx + 1), 260); };
+    const t0 = Date.now();
+    const next = () => {
+      if (activeSeq !== seq) return;
+      const dur = Date.now() - t0;
+      const pause = shadowing ? Math.max(1600, Math.min(4500, Math.round(dur * 1.35))) : 260;
+      if (shadowing && btn) btn.innerHTML = `${ico('stop', 'fill')} Повторите вслух…`;
+      seqTimer = setTimeout(() => {
+        if (activeSeq !== seq) return;
+        if (shadowing && btn) btn.innerHTML = `${ico('stop', 'fill')} Остановить`;
+        step(idx + 1);
+      }, pause);
+    };
     const nKey = resolveNeuralKey(clean, item.gender || 'f');
     if (nKey && typeof Audio !== 'undefined') {
       const a = new Audio(`audio/${nKey}.mp3`);
@@ -352,6 +364,57 @@ function speakSequence(items, rowSelector, btn, idleHtml) {
     }
   };
   step(0);
+}
+
+/* Офлайн-запись голоса и A/B сравнение «Образец → Мой голос» (работает в Китае без VPN) */
+let activeRec = null;
+function canRecord() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== 'undefined'); }
+function recordCompare(targetText, outEl, btn, gender = 'f', onDone) {
+  if (!canRecord()) { toast('Запись с микрофона не поддерживается в этом браузере'); return; }
+  if (activeRec) { try { activeRec.stop(); } catch (e) {} activeRec = null; return; }
+  stopSpeech();
+  const idleHtml = btn.innerHTML;
+  navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+    const chunks = [];
+    const mr = new MediaRecorder(stream);
+    activeRec = mr;
+    btn.classList.add('recording');
+    btn.innerHTML = `${ico('stop', 'fill')} Остановить запись`;
+    const timer = setTimeout(() => { if (mr.state === 'recording') mr.stop(); }, 6000);
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    mr.onstop = () => {
+      clearTimeout(timer);
+      stream.getTracks().forEach((tr) => tr.stop());
+      activeRec = null;
+      btn.classList.remove('recording');
+      btn.innerHTML = idleHtml;
+      if (!chunks.length) return;
+      const url = URL.createObjectURL(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }));
+      if (outEl) {
+        outEl.innerHTML = `<div class="row center" style="gap:8px;margin-top:8px">
+          <button type="button" class="btn sm primary" data-ab="1">${ico('play', 'fill')} Образец → Мой голос</button>
+          <button type="button" class="btn sm soft" data-me="1">${ico('volume')} Мой голос</button>
+        </div>`;
+        outEl.querySelector('[data-me]').onclick = () => { stopSpeech(); const a = new Audio(url); activeAudio = a; a.play().catch(() => {}); };
+        outEl.querySelector('[data-ab]').onclick = () => {
+          stopSpeech();
+          const nKey = resolveNeuralKey(String(targetText).replace(/…/g, '').trim(), gender);
+          const playMine = () => { setTimeout(() => { const a = new Audio(url); activeAudio = a; a.play().catch(() => {}); }, 350); };
+          if (nKey) {
+            const a = new Audio(`audio/${nKey}.mp3`);
+            a.playbackRate = Math.max(0.55, Math.min(1.5, S.settings.rate / 0.85));
+            activeAudio = a;
+            a.onended = () => { if (activeAudio === a) activeAudio = null; playMine(); };
+            a.play().catch(playMine);
+          } else {
+            speakTTS(targetText, undefined, null, playMine);
+          }
+        };
+      }
+      if (onDone) onDone();
+    };
+    mr.start();
+  }).catch(() => { toast('Нет доступа к микрофону'); });
 }
 
 /* ================= Распознавание речи ================= */
@@ -1884,13 +1947,55 @@ function toneSvg(n, size = 40) {
 }
 // Без слов с тональными сандхи (3+3, 不, 一): на слух они звучат не так, как пишутся, и дают «неверно» за верный ответ
 const TONE_POOL = ALL_WORDS.filter((w) => w.deck !== 'phr' && [...w.hz].length <= 2 && [...w.hz].length === tonesOf(w.py).length && !/儿$/.test(w.hz) && !/[不一]/.test(w.hz) && tonesOf(w.py).join('-') !== '3-3');
+const MIN_PAIRS = [
+  { grp: 'sh / x', a: ['十', 'shí', 'десять'], b: ['西', 'xī', 'запад'], tip: 'sh — язык загнут назад (твёрже); x — мягкий, как «сь», кончик языка у нижних зубов.' },
+  { grp: 'ch / q', a: ['吃', 'chī', 'есть'], b: ['七', 'qī', 'семь'], tip: 'ch — с сильным выдохом и загнутым языком; q — мягкое «чь» с выдохом.' },
+  { grp: 'zh / j', a: ['找', 'zhǎo', 'искать'], b: ['叫', 'jiào', 'звать'], tip: 'zh — твёрдое «чж» без выдоха; j — мягкое «тьз/дьз» с улыбкой.' },
+  { grp: 'z / c', a: ['做', 'zuò', 'делать'], b: ['错', 'cuò', 'ошибка'], tip: 'z — мягкое «цз» без выдоха; c — резкое «ц» с сильным выдохом.' },
+  { grp: 'b / p', a: ['八', 'bā', 'восемь'], b: ['怕', 'pà', 'бояться'], tip: 'b — глухое «п» без выдоха; p — «п» с сильным потоком воздуха (лист бумаги шевелится).' },
+  { grp: 'd / t', a: ['大', 'dà', 'большой'], b: ['他', 'tā', 'он'], tip: 'd — глухое «т» без выдоха; t — «т» с сильным выдохом.' },
+  { grp: '-n / -ng', a: ['饭', 'fàn', 'еда'], b: ['放', 'fàng', 'класть'], tip: '-n — кончик языка у верхних зубов; -ng — заднеязычный носовой, как в англ. song.' },
+  { grp: '-n / -ng', a: ['新', 'xīn', 'новый'], b: ['星', 'xīng', 'звезда'], tip: 'В -ng рот чуть шире, звук уходит глубоко в нос.' },
+  { grp: 'u / ü', a: ['路', 'lù', 'дорога'], b: ['绿', 'lǜ', 'зелёный'], tip: 'ü — губы трубочкой как на «у», но язык произносит «и».' },
+];
+const SOUND_LESSONS = [
+  { t: '1. Четыре тона + нейтральный', x: 'В китайском тон меняет смысл слова. Тренируйте их как мелодию: 1-й высокий ровный, 2-й вопросительный вверх, 3-й низкий провал, 4-й резкий приказ вниз.', ex: [['妈', 'mā', 'мама (1)'], ['麻', 'má', 'конопля (2)'], ['马', 'mǎ', 'лошадь (3)'], ['骂', 'mà', 'ругать (4)']] },
+  { t: '2. Придыхание: b/p, d/t, g/k', x: 'В китайском нет звонких «б/д/г». Пары различаются выдохом: b/d/g — без выдоха, p/t/k — с резким выдохом.', ex: [['八', 'bā', 'восемь'], ['怕', 'pà', 'бояться'], ['大', 'dà', 'большой'], ['他', 'tā', 'он']] },
+  { t: '3. Твёрдые zh/ch/sh и мягкие j/q/x', x: 'Для zh/ch/sh загните кончик языка назад к нёбу. Для j/q/x прижмите кончик языка к нижним зубам и слегка улыбнитесь.', ex: [['吃', 'chī', 'есть'], ['七', 'qī', 'семь'], ['十', 'shí', 'десять'], ['西', 'xī', 'запад']] },
+  { t: '4. Носовые -n/-ng и звук ü', x: '-n звучит спереди (язык у зубов), -ng — глубоко в нос. Для ü сложите губы как на «у» и скажите «и».', ex: [['饭', 'fàn', 'еда'], ['放', 'fàng', 'класть'], ['路', 'lù', 'дорога'], ['绿', 'lǜ', 'зелёный']] },
+  { t: '5. Сандхи: как тоны меняются в речи', x: 'Два 3-х тона подряд читаются как 2+3 (你好 ní hǎo). 不 перед 4-м тоном становится 2-м (不是 bú shì). 一 перед 4-м — 2-м (一个 yí gè).', ex: [['你好', 'nǐ hǎo', 'привет (2+3)'], ['不是', 'bú shì', 'не являться'], ['一个', 'yí gè', 'один (счётн.)']] },
+];
+let toneTab = 'tones'; // tones | pairs | guide
 let toneQ = null;
+let pairQ = null;
+function topToneConfusion() {
+  const m = (S.tones && S.tones.matrix) || {};
+  let best = null, bestN = 0;
+  Object.entries(m).forEach(([k, v]) => { if (v > bestN) { bestN = v; best = k; } });
+  return best && bestN >= 2 ? { pair: best, count: bestN } : null;
+}
 function newToneQ(len) {
-  const pool = TONE_POOL.filter((w) => [...w.hz].length === len);
+  let pool = TONE_POOL.filter((w) => [...w.hz].length === len);
+  const conf = topToneConfusion();
+  // Адаптация: в половине случаев подбираем слово с самым частым путаемым тоном
+  let targetTone = null, trapTone = null;
+  if (conf && Math.random() < 0.5) {
+    const [a, b] = conf.pair.split('->').map(Number);
+    const targeted = pool.filter((w) => tonesOf(w.py).includes(a));
+    if (targeted.length) { pool = targeted; targetTone = a; trapTone = b; }
+  }
   const w = pick(pool);
   const right = tonesOf(w.py).join('-');
   const opts = new Set([right]);
   const allowed = len === 1 ? [1, 2, 3, 4] : [1, 2, 3, 4, 5];
+  if (targetTone && trapTone && !(len === 1 && trapTone === 5)) {
+    const t = tonesOf(w.py).map((x) => x);
+    const idx = t.indexOf(targetTone);
+    if (idx >= 0 && !(idx === 0 && trapTone === 5)) {
+      t[idx] = trapTone;
+      if (t.join('-') !== '3-3') opts.add(t.join('-'));
+    }
+  }
   while (opts.size < 4) {
     const t = tonesOf(w.py).map((x) => x);
     const k = Math.floor(Math.random() * len);
@@ -1898,22 +2003,86 @@ function newToneQ(len) {
     if (len === 2 && Math.random() < 0.4) { const k2 = 1 - k; t[k2] = pick(allowed.filter((a) => !(k2 === 0 && a === 5))); }
     if (t.join('-') !== '3-3') opts.add(t.join('-'));
   }
-  toneQ = { w, len, right, opts: shuffle([...opts]), chosen: null };
+  const gender = pick(['f', 'm']);
+  toneQ = { w, len, right, opts: shuffle([...opts]), chosen: null, gender };
+}
+function newPairQ() {
+  const p = pick(MIN_PAIRS);
+  const ans = Math.random() < 0.5 ? 'a' : 'b';
+  pairQ = { p, ans, chosen: null, gender: pick(['f', 'm']) };
 }
 function renderTones() {
+  const T = S.tones;
+  const tabs = `<div class="seg" id="toneTabs" style="margin-bottom:14px">
+    <button type="button" data-tt="tones" class="${toneTab === 'tones' ? 'on' : ''}">Тоны</button>
+    <button type="button" data-tt="pairs" class="${toneTab === 'pairs' ? 'on' : ''}">Пары звуков</button>
+    <button type="button" data-tt="guide" class="${toneTab === 'guide' ? 'on' : ''}">Звуки (5 уроков)</button>
+  </div>`;
+
+  if (toneTab === 'guide') {
+    app.innerHTML = `<h1>Звуки китайского</h1>${tabs}
+      <p class="lead">Короткая база для новичка: 5 главных отличий китайской фонетики. Прослушайте пары и повторите вслух.</p>
+      ${SOUND_LESSONS.map((sl) => `<div class="card">
+        <h3 style="margin:0 0 6px">${esc(sl.t)}</h3>
+        <p class="small muted" style="margin:0 0 10px">${esc(sl.x)}</p>
+        ${sl.ex.map((e) => `<div class="phrase"><div class="body"><div class="hz">${esc(e[0])}</div><div class="py">${colorPinyin(e[1])}</div><div class="ru">${esc(e[2])}</div></div><div class="tools">${playBtn(e[0], 'sm')}</div></div>`).join('')}
+      </div>`).join('')}`;
+    app.querySelectorAll('#toneTabs [data-tt]').forEach((b) => { b.onclick = () => { toneTab = b.dataset.tt; renderTones(); }; });
+    return;
+  }
+
+  if (toneTab === 'pairs') {
+    if (!pairQ) newPairQ();
+    const q = pairQ;
+    const target = q.p[q.ans];
+    app.innerHTML = `<h1>Пары звуков</h1>${tabs}
+      <div class="card flash" style="min-height:auto;padding-top:26px">
+        <span class="deck-tag">${esc(q.p.grp)}</span>
+        <div class="muted small">Послушайте слово и выберите, какой звук прозвучал</div>
+        <div class="row center" style="margin:8px 0 12px">${playBtn(target[0], 'big', q.gender)}${slowBtn(target[0])}</div>
+        <div class="tones-opts">
+          ${['a', 'b'].map((k) => {
+            const it = q.p[k];
+            const c = q.chosen ? (k === q.ans ? 'right' : k === q.chosen ? 'wrong' : '') : '';
+            return `<button type="button" data-popt="${k}" class="${c}" ${q.chosen ? 'disabled' : ''}>
+              <span class="hz" style="font-size:24px">${esc(it[0])}</span>
+              <span class="py">${colorPinyin(it[1])}</span>
+              <span class="small muted">${esc(it[2])}</span>
+            </button>`;
+          }).join('')}
+        </div>
+        ${q.chosen ? `<div class="reveal-in" style="margin-top:12px;width:100%">
+          <div class="small muted" style="margin-bottom:10px">${esc(q.p.tip)}</div>
+          <button type="button" class="btn primary big" id="nextPair">Следующая пара ${ico('arrowR')}</button>
+        </div>` : ''}
+      </div>`;
+    app.querySelectorAll('#toneTabs [data-tt]').forEach((b) => { b.onclick = () => { toneTab = b.dataset.tt; renderTones(); }; });
+    app.querySelectorAll('[data-popt]').forEach((b) => {
+      b.onclick = () => {
+        q.chosen = b.dataset.popt;
+        today().tones = (today().tones || 0) + 1;
+        save(); renderTones(); speak(target[0], undefined, null, q.gender);
+      };
+    });
+    const np = document.getElementById('nextPair');
+    if (np) np.onclick = () => { newPairQ(); renderTones(); speak(pairQ.p[pairQ.ans][0], undefined, null, pairQ.gender); };
+    return;
+  }
+
   if (!toneQ) newToneQ(1);
   const q = toneQ;
-  const T = S.tones;
+  const conf = topToneConfusion();
   const lbl = (s) => s.split('-').map((n) => `<span class="t${n}">${n === '5' ? '0' : n}</span>`).join(' ');
   app.innerHTML = `
-    <h1>Тренажёр тонов</h1>
-    <div class="row between" style="margin-bottom:14px">
+    <h1>Тренажёр тонов</h1>${tabs}
+    <div class="row between" style="margin-bottom:10px">
       <div class="seg"><button type="button" data-len="1" class="${q.len === 1 ? 'on' : ''}">1 слог</button><button type="button" data-len="2" class="${q.len === 2 ? 'on' : ''}">2 слога</button></div>
       <span class="pill tnum">Верно: ${T.right}/${T.total} · рекорд ${T.best}</span>
     </div>
+    ${conf ? `<div class="muted small" style="margin-bottom:10px">Адаптация: чаще всего вы путаете тоны <b>${conf.pair.replace('->', ' и ')}</b> — они будут попадаться чаще.</div>` : ''}
     <div class="card flash" style="min-height:auto;padding-top:26px">
-      <div class="muted small">Послушайте слово и выберите контур тонов (0 — нейтральный)</div>
-      <div class="row center" style="margin:6px 0 8px">${playBtn(q.w.hz, 'big')}${slowBtn(q.w.hz)}</div>
+      <div class="muted small">Послушайте слово (${q.gender === 'm' ? 'мужской' : 'женский'} голос) и выберите тоны</div>
+      <div class="row center" style="margin:6px 0 8px">${playBtn(q.w.hz, 'big', q.gender)}${slowBtn(q.w.hz)}</div>
       <div class="tones-opts">
         ${q.opts.map((o) => {
           let c = '';
@@ -1949,18 +2118,30 @@ function renderTones() {
       </ul>
     </div>
   `;
-  app.querySelectorAll('[data-len]').forEach((b) => { b.onclick = () => { newToneQ(+b.dataset.len); renderTones(); speak(toneQ.w.hz); }; });
+  app.querySelectorAll('#toneTabs [data-tt]').forEach((b) => { b.onclick = () => { toneTab = b.dataset.tt; renderTones(); }; });
+  app.querySelectorAll('[data-len]').forEach((b) => { b.onclick = () => { newToneQ(+b.dataset.len); renderTones(); speak(toneQ.w.hz, undefined, null, toneQ.gender); }; });
   app.querySelectorAll('[data-opt]').forEach((b) => {
     b.onclick = () => {
       q.chosen = b.dataset.opt;
       T.total++;
       today().tones = (today().tones || 0) + 1;
-      if (q.chosen === q.right) { T.right++; T.cur = (T.cur || 0) + 1; T.best = Math.max(T.best, T.cur); } else T.cur = 0;
-      save(); renderTones(); speak(q.w.hz);
+      if (q.chosen === q.right) { T.right++; T.cur = (T.cur || 0) + 1; T.best = Math.max(T.best, T.cur); }
+      else {
+        T.cur = 0;
+        T.matrix = T.matrix || {};
+        const rArr = q.right.split('-'), cArr = q.chosen.split('-');
+        rArr.forEach((rt, idx) => {
+          if (cArr[idx] && cArr[idx] !== rt) {
+            const k = `${rt}->${cArr[idx]}`;
+            T.matrix[k] = (T.matrix[k] || 0) + 1;
+          }
+        });
+      }
+      save(); renderTones(); speak(q.w.hz, undefined, null, q.gender);
     };
   });
   const nb = document.getElementById('nextTone');
-  if (nb) nb.onclick = () => { newToneQ(q.len); renderTones(); speak(toneQ.w.hz); };
+  if (nb) nb.onclick = () => { newToneQ(q.len); renderTones(); speak(toneQ.w.hz, undefined, null, toneQ.gender); };
 }
 
 /* ---------- Грамматика ---------- */
