@@ -482,8 +482,8 @@ function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 function playBtn(text, cls = '', gender = '') {
   return `<button type="button" class="play ${cls}" data-say="${esc(text)}" ${gender ? `data-gender="${gender}"` : ''} aria-label="Прослушать">${ico('volume')}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></button>`;
 }
-function slowBtn(text, label = 'Медленно') {
-  return `<button type="button" class="btn sm soft" data-say="${esc(text)}" data-rate="0.5" aria-label="Произнести медленно">${ico('slow')}${label ? ' ' + label : ''}</button>`;
+function slowBtn(text, label = 'Медленно', gender = '') {
+  return `<button type="button" class="btn sm soft" data-say="${esc(text)}" data-rate="0.5" ${gender ? `data-gender="${gender}"` : ''} aria-label="Произнести медленно">${ico('slow')}${label ? ' ' + label : ''}</button>`;
 }
 function slowRoundBtn(text) {
   return `<button type="button" class="play" data-say="${esc(text)}" data-rate="0.5" aria-label="Медленно" title="Медленно (0.5×)">${ico('slow')}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></button>`;
@@ -694,27 +694,71 @@ function buildDailyPlan() {
 let planDayKey = null; // null = сегодня, либо 'YYYY-MM-DD'
 function planDayList() {
   const tk = todayKey();
-  const keys = Object.keys(S.days || {}).filter((k) => k && k !== tk).sort().reverse();
-  return [tk, ...keys];
+  const future = [3, 2, 1].map((off) => { const d = new Date(); d.setDate(d.getDate() + off); return todayKey(d); });
+  const past = Object.keys(S.days || {}).filter((k) => k && k < tk).sort().reverse();
+  return [...future, tk, ...past];
 }
 function planDayLabel(k) {
   const tk = todayKey();
   if (k === tk) return 'Сегодня';
-  const d = daysBetween(k, tk);
+  const d = daysBetween(k, tk); // >0 прошлое, <0 будущее
+  if (d === -1) return 'Завтра';
+  if (d === -2) return 'Послезавтра';
+  if (d < -2) return `Через ${-d} дн.`;
   if (d === 1) return 'Вчера';
   if (d === 2) return 'Позавчера';
   return dayLabel(k);
 }
 function dailyPlanCard() {
   const days = planDayList();
-  const curKey = planDayKey && days.includes(planDayKey) ? planDayKey : days[0];
+  const tk = todayKey();
+  const curKey = planDayKey && days.includes(planDayKey) ? planDayKey : tk;
   const idx = days.indexOf(curKey);
-  const isToday = curKey === days[0];
+  const isToday = curKey === tk;
+  const isFuture = curKey > tk;
   const switcher = days.length > 1 ? `<div class="row" style="gap:6px;margin-bottom:10px;align-items:center">
     <button type="button" class="btn sm soft" id="planPrev" ${idx >= days.length - 1 ? 'disabled' : ''} aria-label="Предыдущий день">${ico('arrowL')}</button>
     <select id="planDaySel" aria-label="Выбрать день маршрута" style="flex:1;min-width:0">${days.map((k) => `<option value="${k}" ${k === curKey ? 'selected' : ''}>${esc(planDayLabel(k))} (${k})</option>`).join('')}</select>
     <button type="button" class="btn sm soft" id="planNext" ${idx <= 0 ? 'disabled' : ''} aria-label="Следующий день">${ico('arrowR')}</button>
   </div>` : '';
+
+  if (isFuture) {
+    const off = -daysBetween(curKey, tk); // 1, 2, 3
+    const c = course();
+    const draft = S.lessonDraft && c[S.lessonDraft.n - 1] ? S.lessonDraft : null;
+    const baseL = draft ? c[draft.n - 1] : nextLesson();
+    const basePartB = !!(draft && draft.step >= 2);
+    // Считаем, какой урок и часть (День А / День Б) приходятся на +off дней вперёд
+    const totalHalf = (basePartB ? 1 : 0) + off;
+    const lessonShift = Math.floor(totalHalf / 2);
+    const partB = totalHalf % 2 === 1;
+    const futL = c[Math.min(c.length - 1, baseL.n - 1 + lessonShift)];
+    return `<div class="card plan-card" id="planCard">
+      ${switcher}
+      <div class="row between" style="margin-bottom:8px">
+        <div><div class="eyebrow">План вперёд · ${esc(planDayLabel(curKey))}</div><h2 style="margin:2px 0 0">${esc(planDayLabel(curKey))}</h2></div>
+        <span class="pill accent">Можно пройти сейчас</span>
+      </div>
+      <div class="plan-list">
+        <a class="plan-item cur" href="#/lessons/${futL.n}">
+          <span class="plan-mk">${ico('book')}</span>
+          <span class="plan-body"><b>Урок ${futL.num}${futL.part ? '.' + futL.part : ''} · ${partB ? 'День Б' : 'День А'} (${esc(futL.zh)})</b><small>${partB ? 'Грамматика, речь, домашка' : 'Слова и диалог на слух'} · ${esc(futL.ru)}</small></span>
+          <span class="plan-go">${ico('chevR')}</span>
+        </a>
+        <a class="plan-item" href="#/review/all">
+          <span class="plan-mk">${ico('repeat')}</span>
+          <span class="plan-body"><b>Общий повтор (слова + тоны + грамматика)</b><small>18 заданий в одной ленте</small></span>
+          <span class="plan-go">${ico('chevR')}</span>
+        </a>
+        <a class="plan-item" href="#/tones">
+          <span class="plan-mk">${ico('wave')}</span>
+          <span class="plan-body"><b>Тоны и пары звуков</b><small>5 вопросов на слух</small></span>
+          <span class="plan-go">${ico('chevR')}</span>
+        </a>
+      </div>
+      <p class="muted small" style="margin:10px 0 0">Хотите пройти несколько дней за один раз? Просто нажмите на урок выше.</p>
+    </div>`;
+  }
 
   if (!isToday) {
     const dInfo = (S.days && S.days[curKey]) || { rev: 0, new: 0 };
@@ -770,9 +814,10 @@ function dailyPlanCard() {
 }
 function bindDailyPlanEvents() {
   const days = planDayList();
-  const curKey = planDayKey && days.includes(planDayKey) ? planDayKey : days[0];
+  const tk = todayKey();
+  const curKey = planDayKey && days.includes(planDayKey) ? planDayKey : tk;
   const idx = days.indexOf(curKey);
-  const goDay = (k) => { planDayKey = k === days[0] ? null : k; renderHome(); };
+  const goDay = (k) => { planDayKey = k === tk ? null : k; renderHome(); };
   const sel = document.getElementById('planDaySel');
   if (sel) sel.onchange = () => goDay(sel.value);
   const prev = document.getElementById('planPrev');
@@ -848,26 +893,6 @@ function renderHome() {
 
     ${dailyPlanCard()}
 
-    ${nextLessonCard()}
-
-    ${due + nw ? `<a class="card due-card" href="#/learn">
-      <span class="due-ic">${ico('cards')}</span>
-      <span>
-        <b>Карточки на сегодня: ${due + nw}</b>
-        <small>${due ? `повторить ${due}` : ''}${due && nw ? ' · ' : ''}${nw ? `новых ${nw}` : ''} · около ${Math.max(1, Math.round((due + nw) * 0.25))} мин</small>
-      </span>
-      <span class="go">${ico('chevR')}</span>
-    </a>` : `<div class="done-line">${ico('checkCircle')} Карточки на сегодня повторены</div>`}
-
-    ${dueG ? `<a class="card due-card" href="#/review/gsrs">
-      <span class="due-ic gram-ic">${ico('layers')}</span>
-      <span>
-        <b>Грамматика на повторение: ${dueG}</b>
-        <small>конструкции из пройденных уроков · глубокая проверка</small>
-      </span>
-      <span class="go">${ico('chevR')}</span>
-    </a>` : ''}
-
     ${isStandalone() || S.hideInstall ? '' : `<div class="card install-card">
       <button type="button" class="close" id="hideInstall" aria-label="Скрыть">${ico('x')}</button>
       <span class="sit-badge t-rose" style="margin:0">${ico('phone')}</span>
@@ -885,37 +910,6 @@ function renderHome() {
     </div>
     <div class="card">${levelBars()}</div>
 
-    <div class="sec-head">
-      <h2>Практика и справочник</h2>
-    </div>
-    <div class="sit-grid">
-      <a class="sit" href="#/stories">
-        <span class="sit-badge t-rose">${ico('bookOpen')}</span>
-        <b>Истории</b>
-        <small>${typeof STORIES !== 'undefined' ? STORIES.length : 20} мини-рассказов и чатов, HSK 1–4</small>
-      </a>
-      <a class="sit" href="#/phrases">
-        <span class="sit-badge t-indigo">${ico('chat')}</span>
-        <b>Фразы</b>
-        <small>такси, кафе, аренда, банк, врач</small>
-      </a>
-      <a class="sit" href="#/tones">
-        <span class="sit-badge t-amber">${ico('wave')}</span>
-        <b>Тренажёр тонов</b>
-        <small>учимся слышать и отличать тоны</small>
-      </a>
-      <a class="sit" href="#/grammar">
-        <span class="sit-badge t-jade">${ico('book')}</span>
-        <b>Грамматика</b>
-        <small>${ALL_GRAMMAR.length} коротких тем, HSK 1–4</small>
-      </a>
-      <a class="sit" href="#/dict">
-        <span class="sit-badge t-slate">${ico('search')}</span>
-        <b>Словарь</b>
-        <small>${ALL_WORDS.length} слов и фраз</small>
-      </a>
-    </div>
-
     <details class="card small howto" style="margin-top:16px">
       <summary><span class="hw-l">${ico('compass')} Как заниматься (план на 20 мин)</span></summary>
       <p class="muted" style="margin:8px 0 8px">Просто идите по блоку <b>«План на сегодня»</b> сверху вниз по одной кнопке:</p>
@@ -931,7 +925,7 @@ function renderHome() {
       <p class="muted" style="margin:8px 0 0"><b>3 правила:</b> лучше 15 минут каждый день, чем 2 часа раз в неделю · не застревайте на 100%, 75–80% достаточно · слушайте до чтения и говорите вслух.</p>
     </details>
 
-    ${!('speechSynthesis' in window) || !voices.length ? `<div class="notice">${ico('info')}<span>Если звук не работает, нужен китайский голос в системе. На iPhone/Mac: Настройки → Универсальный доступ → Устно → Голоса → Китайский. На Android: установите «Синтез речи Google» и китайский язык.</span></div>` : ''}
+    ${S.settings.neuralAudio === false && (!('speechSynthesis' in window) || !voices.length) ? `<div class="notice">${ico('info')}<span>Если звук не работает, нужен китайский голос в системе. На iPhone/Mac: Настройки → Универсальный доступ → Устно → Голоса → Китайский. На Android: установите «Синтез речи Google» и китайский язык.</span></div>` : ''}
   `;
   bindDailyPlanEvents();
 }
@@ -945,7 +939,7 @@ function levelBars() {
     const lessons = course().filter((L) => L.lvl === d.level);
     const ld = lessons.filter(lessonState).length;
     const here = next.lvl === d.level;
-    return `<details class="lvl-row path"${here ? ' open' : ''}>
+    return `<details class="lvl-row path">
       <summary>
         <div class="row between">
           <span><b>${d.name}</b>${here ? ' <span class="pill accent">вы здесь</span>' : ''}<span class="chev" aria-hidden="true"></span></span>
@@ -1464,20 +1458,7 @@ function renderReview(arg) {
   const topDates = dates.slice(0, 5);
   const restDates = dates.length - topDates.length;
   app.innerHTML = `<div class="row between" style="margin-bottom:8px"><h1 style="margin:0">Повтор</h1>${tabBar}</div>
-    <p class="lead">Тренировка слов с выбором формата. Ошибки попадают в «Ошибки в повторе», а начатые слова — в ближайшее основное повторение.</p>
-    <div class="card plan-card" style="margin-bottom:14px">
-      <div class="row between" style="gap:10px;flex-wrap:wrap">
-        <div>
-          <div class="eyebrow">Всё в одном месте</div>
-          <b>Общий повтор: слова + тоны + грамматика</b>
-          <div class="muted small">Одна лента из ~18 заданий без переключений между разделами</div>
-        </div>
-        <div class="row" style="gap:8px">
-          ${S.mixDraft ? `<button type="button" class="btn primary" id="mixResume">${ico('repeat')} Продолжить (${S.mixDraft.items.length - S.mixDraft.i})</button><button type="button" class="btn soft" id="mixNew">Заново</button>`
-            : `<button type="button" class="btn primary" id="mixNew">${ico('spark')} Начать общий повтор</button>`}
-        </div>
-      </div>
-    </div>
+    <p class="lead">Прицельная тренировка слов (ввод текста, контекст, диктант). Для повтора всего сразу используйте вкладку «Всё».</p>
     <div class="card">
       <div class="row between" style="gap:10px;margin-bottom:10px">
         <span class="small muted" style="font-weight:600">Формат:</span>
@@ -1820,9 +1801,9 @@ function startUnifiedReview(arg = 18) {
   const opts = typeof arg === 'number' ? { size: arg } : (arg || {});
   const size = opts.size || 18;
   const title = opts.title || 'Общий повтор';
-  const nWords = Math.round(size * 0.5);
-  const nGram = Math.round(size * 0.28);
-  const nTones = Math.max(2, size - nWords - nGram);
+  const nTones = 5;
+  const nGram = Math.round((size - nTones) * 0.38);
+  const nWords = Math.max(4, size - nTones - nGram);
 
   // 1. Слова: либо из выбранного фильтра (урок/день/уровень), либо общий пул
   const wPool = [];
@@ -1936,7 +1917,7 @@ function renderAllReviewHub(tabBar) {
     lgo.textContent = 'Повторить всё';
     lgo.onclick = () => {
       const k = document.getElementById('lsel').value;
-      S.lastLessonReview = k; save();
+      localStorage.setItem('zh-review-lesson', k);
       if (sets[k] && sets[k].L) startForLesson(sets[k].L);
     };
   }
@@ -2043,7 +2024,7 @@ function renderUnifiedReview() {
     app.innerHTML = `${topBar}
       <div class="card flash" style="min-height:auto;padding-top:26px">
         <div class="muted small">Послушайте (${item.gender === 'm' ? 'мужской' : 'женский'} голос) и выберите тоны</div>
-        <div class="row center" style="margin:6px 0 8px">${playBtn(w.hz, 'big', item.gender)}${slowBtn(w.hz)}</div>
+        <div class="row center" style="margin:6px 0 8px">${playBtn(w.hz, 'big', item.gender)}${slowBtn(w.hz, 'Медленно', item.gender)}</div>
         <div class="tones-opts">
           ${item.opts.map((o) => {
             let c = '';
@@ -2494,7 +2475,7 @@ function renderTones() {
       <div class="card flash" style="min-height:auto;padding-top:26px">
         <span class="deck-tag">${esc(q.p.grp)}</span>
         <div class="muted small">Послушайте слово и выберите, какой звук прозвучал</div>
-        <div class="row center" style="margin:8px 0 12px">${playBtn(target[0], 'big', q.gender)}${slowBtn(target[0])}</div>
+        <div class="row center" style="margin:8px 0 12px">${playBtn(target[0], 'big', q.gender)}${slowBtn(target[0], 'Медленно', q.gender)}</div>
         <div class="tones-opts">
           ${['a', 'b'].map((k) => {
             const it = q.p[k];
@@ -2537,7 +2518,7 @@ function renderTones() {
     ${conf ? `<div class="muted small" style="margin-bottom:10px">Адаптация: чаще всего вы путаете тоны <b>${conf.pair.replace('->', ' и ')}</b> — они будут попадаться чаще.</div>` : ''}
     <div class="card flash" style="min-height:auto;padding-top:26px">
       <div class="muted small">Послушайте слово (${q.gender === 'm' ? 'мужской' : 'женский'} голос) и выберите тоны</div>
-      <div class="row center" style="margin:6px 0 8px">${playBtn(q.w.hz, 'big', q.gender)}${slowBtn(q.w.hz)}</div>
+      <div class="row center" style="margin:6px 0 8px">${playBtn(q.w.hz, 'big', q.gender)}${slowBtn(q.w.hz, 'Медленно', q.gender)}</div>
       <div class="tones-opts">
         ${q.opts.map((o) => {
           let c = '';
@@ -2719,7 +2700,7 @@ function renderSettings() {
       </div>
       <div class="field">
         <label class="lbl">Режим карточек</label>
-        <div class="seg" id="mode">${[['voice', 'Слух и речь'], ['adaptive', 'Адаптивный'], ['type', 'Пишу ответ'], ['mixed', 'Смешанный'], ['read', 'Читаю'], ['listen', 'Слушаю'], ['speak', 'Говорю']].map(([k, n]) => `<button type="button" data-m="${k}" class="${st.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <div class="seg" id="mode">${[['voice', 'Слух и речь'], ['type', 'Пишу ответ'], ['read', 'Читаю'], ['mixed', 'Смешанный']].map(([k, n]) => `<button type="button" data-m="${k}" class="${st.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
         <p class="hint-sub">«Слух и речь» (рекомендуется для разговорного): чередует «звук → смысл» и «скажи вслух → сверься с озвучкой». «Адаптивный» и «Пишу ответ» — для тренировки ввода иероглифов.</p>
       </div>
       <div class="field">
