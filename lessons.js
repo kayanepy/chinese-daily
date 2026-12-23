@@ -80,6 +80,7 @@ function bar(part, total, part2) {
 }
 function renderLessons(arg) {
   if (arg === 'resume') return resumeLesson();
+  if (arg && /^listen\d+$/.test(arg)) return renderDialogReview(+arg.slice(6));
   if (arg && /^\d+$/.test(arg)) return startLesson(+arg);
   if (arg && /^i\d+$/.test(arg)) return renderLessonInfo(+arg.slice(1));
   if (arg && /^f\d+$/.test(arg)) return startLesson(+arg.slice(1), true);
@@ -130,6 +131,46 @@ function renderLessons(arg) {
         </div>
       </details>`;
     }).join('')}`;
+}
+function renderDialogReview(n) {
+  const L = course()[n - 1];
+  if (!L) { location.hash = '#/'; return; }
+  const d = L.dlg;
+  const rev = (S.dlgRev && S.dlgRev[L.key]) || { step: 0 };
+  const dlgIdle = `${ico('play', 'fill')} Слушать диалог`;
+  let showText = false;
+  const draw = () => {
+    app.innerHTML = `<div class="row between" style="margin-bottom:8px">
+        <a class="btn sm soft" href="#/">${ico('arrowL')} На главную</a>
+        <span class="pill accent">Повтор диалога · Урок ${L.num}${L.part ? '.' + L.part : ''}</span>
+      </div>
+      <div class="card" id="lsDlg">
+        <div class="eyebrow">Слух по интервалам (${DLG_REV_DAYS[rev.step] || 7} дн.)</div>
+        <h2 style="margin:4px 0 8px"><span class="hz">${esc(L.zh)}</span> · ${esc(L.ru)}</h2>
+        <p class="muted small" style="margin:0 0 12px">Послушайте диалог целиком, не подглядывая в текст. Попробуйте понять общий смысл, затем откройте текст для проверки.</p>
+        <div class="row" style="gap:8px;margin-bottom:14px">
+          <button type="button" class="btn primary" id="all">${dlgIdle}</button>
+          <button type="button" class="btn soft" id="toggleTxt">${showText ? 'Скрыть текст' : 'Показать текст'}</button>
+        </div>
+        ${showText ? d.map((x) => {
+          const g = speakerGender(d, x[0]);
+          return `<div class="phrase dlg"><span class="spk ${speakerCls(d, x[0])}">${esc(x[0])}</span><div class="body"><div class="hz">${esc(x[1])}</div><div class="py">${colorPinyin(x[2])}</div><div class="ru">${esc(x[3])}</div></div><div class="tools">${playBtn(x[1], '', g)}</div></div>`;
+        }).join('') : `<div class="dlg-dots">${d.map((_, i) => `<span class="dlg-dot">${i + 1}</span>`).join('')}</div>`}
+      </div>
+      <div class="actions"><button type="button" class="btn primary big" id="dlgDone">${ico('check')} Прослушано, готово</button></div>`;
+    const allBtn = document.getElementById('all');
+    if (allBtn) allBtn.onclick = () => speakSequence(d.map((x) => ({ text: x[1], gender: speakerGender(d, x[0]) })), showText ? '#lsDlg .phrase.dlg' : '#lsDlg .dlg-dot', allBtn, dlgIdle);
+    document.getElementById('toggleTxt').onclick = () => { showText = !showText; stopSpeech(); draw(); };
+    document.getElementById('dlgDone').onclick = () => {
+      S.dlgRev = S.dlgRev || {};
+      S.dlgRev[L.key] = { step: (rev.step || 0) + 1, last: todayKey() };
+      today().rev = (today().rev || 0) + 1;
+      save();
+      toast('Отлично! Диалог закреплён');
+      location.hash = '#/';
+    };
+  };
+  draw();
 }
 function renderLessonInfo(n) {
   const L = course()[n - 1];
@@ -499,6 +540,7 @@ function lsDialog(head) {
     </div>
     <div class="row actions">
       <button type="button" class="btn soft" id="prev">${ico('arrowL')} Слова</button>
+      ${mode === 'role' ? `<button type="button" class="btn soft" id="dayADone">Хватит на сегодня (День А)</button>` : ''}
       <button type="button" class="btn primary" id="next" style="flex:1">${mode === 'listen' ? 'Открыть текст' : mode === 'read' ? 'Ролевая игра' : 'К грамматике'} ${ico('arrowR')}</button>
     </div>`;
 
@@ -528,6 +570,18 @@ function lsDialog(head) {
     };
   });
   document.getElementById('prev').onclick = () => { ls.step = STEP.words; ls.i = ls.words.length - 1; drawLesson(); };
+  const dayA = document.getElementById('dayADone');
+  if (dayA) {
+    dayA.onclick = () => {
+      ls.step = STEP.grammar; ls.i = 0; ls.wCheck = null;
+      saveLessonDraft();
+      today().lessonPart = true;
+      save();
+      stopSpeech();
+      toast('День А пройден! Завтра продолжим с грамматики');
+      location.hash = '#/';
+    };
+  }
   document.getElementById('next').onclick = () => {
     if (mode === 'listen') { ls.dlgMode = 'read'; stopSpeech(); drawLesson(); }
     else if (mode === 'read') { ls.dlgMode = 'role'; stopSpeech(); drawLesson(); }
@@ -637,7 +691,9 @@ function lsTones(head) {
   if (!q.chosen) speak(q.w.hz);
   app.querySelectorAll('[data-opt]').forEach((b) => { b.onclick = () => {
     q.chosen = b.dataset.opt; if (q.chosen === q.right) ls.toneRight++;
-    S.tones.total++; if (q.chosen === q.right) S.tones.right++; save();
+    S.tones.total++; if (q.chosen === q.right) S.tones.right++;
+    today().tones = (today().tones || 0) + 1;
+    save();
     drawLesson(); speak(q.w.hz);
   }; });
   document.getElementById('skip').onclick = () => { ls.tonesSkipped = true; goStep(STEP.speak); };

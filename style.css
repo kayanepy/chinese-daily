@@ -2483,6 +2483,18 @@ body.modal-open { overflow: hidden; }
   transform: scale(1.12);
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
+.plan-card { border-left: 4px solid var(--accent); }
+.plan-list { display: flex; flex-direction: column; gap: 6px; }
+.plan-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg-soft, rgba(0,0,0,.03)); text-decoration: none; color: inherit; transition: background .15s; }
+.plan-item:hover { background: var(--bg-hover, rgba(0,0,0,.06)); }
+.plan-item.cur { background: rgba(200, 16, 46, .08); box-shadow: inset 0 0 0 1px rgba(200, 16, 46, .22); }
+.plan-item.done { opacity: .62; }
+.plan-mk { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--card); color: var(--accent); flex: 0 0 auto; }
+.plan-item.done .plan-mk { background: var(--ok, #1b7f4b); color: #fff; }
+.plan-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.plan-body b { font-size: 14.5px; }
+.plan-body small { color: var(--muted); font-size: 12.5px; }
+.plan-go { color: var(--muted); }
 .g-mini {
   margin-top: 14px;
   padding: 14px 16px;

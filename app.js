@@ -116,7 +116,7 @@ const DEFAULT_STATE = {
     newPerDay: 0,
     maxLevel: 4,
     decks: { life: true, phr: true },
-    mode: 'type',     // type | read | listen | speak | mixed | adaptive
+    mode: 'voice',    // voice | adaptive | type | read | listen | speak | mixed
     rate: 0.8,
     voice: '',
     neuralAudio: true, // живая нейро-озвучка MP3 (с фолбэком на системный TTS)
@@ -142,6 +142,7 @@ function load() {
 }
 let S = load();
 if (!S.typeMigrated) { S.settings.mode = 'type'; S.typeMigrated = true; }
+if (!S.voiceModeMigrated) { S.settings.mode = 'voice'; S.voiceModeMigrated = true; }
 if (!S.hanziMigrated) { S.settings.hanziOnly = true; S.hanziMigrated = true; }
 if (!S.lessonsMigrated) { S.settings.newPerDay = 0; S.lessonsMigrated = true; }
 function save() {
@@ -544,6 +545,96 @@ function setFocus(on, exit) {
   const x = document.getElementById('focusExit'); if (x && exit) x.href = exit;
 }
 
+/* ---------- План на сегодня ---------- */
+const DAILY_CARD_LIMIT = 30;
+const DLG_REV_DAYS = [1, 3, 7];
+function daysBetween(k1, k2) {
+  if (!k1 || !k2) return 0;
+  return Math.round((new Date(k2 + 'T12:00:00') - new Date(k1 + 'T12:00:00')) / DAY);
+}
+function dueDialogLessons() {
+  const tk = todayKey();
+  const rev = S.dlgRev || {};
+  return course().filter((L) => {
+    const st = lessonState(L);
+    if (!st || !st.date) return false;
+    const r = rev[L.key] || { step: 0, last: st.date };
+    if (r.step >= DLG_REV_DAYS.length) return false;
+    return daysBetween(r.last || st.date, tk) >= DLG_REV_DAYS[r.step];
+  });
+}
+function buildDailyPlan() {
+  const due = dueCards().length, nw = newCards().length;
+  const totalCards = due + nw;
+  const t = today();
+  const draft = S.lessonDraft && course()[S.lessonDraft.n - 1] ? S.lessonDraft : null;
+  const nextL = draft ? course()[draft.n - 1] : nextLesson();
+  const lessonDoneToday = !!t.lessonPart || Object.values(S.course || {}).some((r) => r && r.date === todayKey());
+  const dlgDue = dueDialogLessons();
+  const tonesToday = t.tones || 0;
+  const items = [];
+  // 1. Карточки (лимит 30 за заход)
+  const cardsDone = totalCards === 0 || t.rev >= DAILY_CARD_LIMIT;
+  items.push({
+    done: cardsDone,
+    title: 'Карточки',
+    sub: totalCards === 0 ? 'Всё повторено' : totalCards > DAILY_CARD_LIMIT ? `${DAILY_CARD_LIMIT} из ${totalCards} · ~5 мин` : `${totalCards} шт · ~${Math.max(1, Math.round(totalCards * 0.25))} мин`,
+    href: '#/learn',
+    ic: 'cards',
+  });
+  // 2. Урок (День А или День Б)
+  const isPartB = draft && draft.step >= 2;
+  items.push({
+    done: lessonDoneToday,
+    title: draft ? `Урок ${nextL.num}${nextL.part ? '.' + nextL.part : ''} · ${isPartB ? 'День Б' : 'День А'}` : `Урок ${nextL.num}${nextL.part ? '.' + nextL.part : ''} · День А`,
+    sub: lessonDoneToday ? 'Сегодняшняя часть пройдена' : isPartB ? 'Грамматика, речь, домашка · ~10 мин' : 'Слова и диалог на слух · ~10 мин',
+    href: draft ? '#/lessons/resume' : `#/lessons/${nextL.n}`,
+    ic: 'book',
+  });
+  // 3. Повтор диалога (1 / 3 / 7 дней)
+  if (dlgDue.length) {
+    const dl = dlgDue[0];
+    const step = ((S.dlgRev || {})[dl.key] || {}).step || 0;
+    items.push({
+      done: false,
+      title: `Диалог на слух · Урок ${dl.num}${dl.part ? '.' + dl.part : ''}`,
+      sub: `Повтор через ${DLG_REV_DAYS[step]} дн. · ~2 мин`,
+      href: `#/lessons/listen${dl.n}`,
+      ic: 'volume',
+    });
+  }
+  // 4. Тоны (5 вопросов)
+  items.push({
+    done: tonesToday >= 5,
+    title: 'Тоны на слух',
+    sub: tonesToday >= 5 ? `Готово (${tonesToday} сегодня)` : `${tonesToday}/5 вопросов · ~2 мин`,
+    href: '#/tones',
+    ic: 'wave',
+  });
+  const doneCount = items.filter((x) => x.done).length;
+  const nextStep = items.find((x) => !x.done) || null;
+  return { items, doneCount, total: items.length, nextStep };
+}
+function dailyPlanCard() {
+  const p = buildDailyPlan();
+  const pct = Math.round((p.doneCount / p.total) * 100);
+  return `<div class="card plan-card">
+    <div class="row between" style="margin-bottom:8px">
+      <div><div class="eyebrow">План на сегодня · ~20 мин</div><h2 style="margin:2px 0 0">${p.nextStep ? 'Ваш маршрут' : 'План на сегодня выполнен!'}</h2></div>
+      <span class="pill ${p.nextStep ? 'accent' : 'ok'} tnum">${p.doneCount} / ${p.total}</span>
+    </div>
+    <div class="progress" style="margin-bottom:12px"><div style="width:${pct}%"></div></div>
+    <div class="plan-list">${p.items.map((x) => `
+      <a class="plan-item ${x.done ? 'done' : x === p.nextStep ? 'cur' : ''}" href="${x.href}">
+        <span class="plan-mk">${x.done ? ico('check') : ico(x.ic)}</span>
+        <span class="plan-body"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></span>
+        <span class="plan-go">${x.done ? '' : ico('chevR')}</span>
+      </a>`).join('')}
+    </div>
+    ${p.nextStep ? `<a class="btn primary big" href="${p.nextStep.href}" style="margin-top:12px;width:100%">${p.doneCount ? 'Продолжить' : 'Начать'}: ${esc(p.nextStep.title)} ${ico('arrowR')}</a>` : ''}
+  </div>`;
+}
+
 /* ---------- Главная ---------- */
 function renderHome() {
   const due = dueCards().length, nw = newCards().length;
@@ -587,6 +678,8 @@ function renderHome() {
         </div>
       </div>
     </div>
+
+    ${dailyPlanCard()}
 
     ${nextLessonCard()}
 
@@ -703,11 +796,13 @@ function levelBars() {
 /* ---------- Карточки ---------- */
 let session = null;
 function startSession() {
-  const due = shuffle(dueCards());
+  // Берём не больше DAILY_CARD_LIMIT самых срочных карточек, чтобы после паузы не было «лавины»
+  const allDue = dueCards().sort((a, b) => ((S.cards[a.id] && S.cards[a.id].due) || 0) - ((S.cards[b.id] && S.cards[b.id].due) || 0));
+  const due = shuffle(allDue.slice(0, DAILY_CARD_LIMIT));
   const nw = newCards();
   const q = [...due];
   nw.forEach((w, i) => q.splice(Math.min(q.length, (i + 1) * 3), 0, w));
-  session = { queue: q.map((w) => w.id), total: q.length, done: 0, revealed: false, mode: null };
+  session = { queue: q.map((w) => w.id), total: q.length, done: 0, revealed: false, mode: null, moreDue: Math.max(0, allDue.length - due.length) };
 }
 function clozeForWord(w) {
   const ex = exampleFor(w);
@@ -750,6 +845,11 @@ function wordPromptHtml(w, wmode, done, showHint) {
 }
 function cardMode(w) {
   const m = S.settings.mode;
+  if (m === 'voice') {
+    const c = S.cards[w.id];
+    if (!c) return 'read';
+    return pick(['listen', 'listen', 'speak', 'speak']);
+  }
   if (m === 'adaptive') {
     const c = S.cards[w.id];
     if (!c || c.iv < 3) return 'type';
@@ -763,17 +863,23 @@ function cardMode(w) {
 function renderLearn() {
   if (!session || !session.queue.length) startSession();
   if (!session.queue.length) {
+    const more = dueCards().length;
     app.innerHTML = `<div class="card empty">
       <div class="empty-badge">${ico('checkCircle')}</div>
-      <h2>На сегодня всё!</h2>
-      <p class="muted">Повторение на сегодня закончено. Новые слова приходят из уроков — карточки с ними появятся завтра.</p>
-      <a class="btn primary big" href="#/lessons/${nextLesson().n}" style="max-width:340px;margin-top:8px">Следующий урок ${ico('arrowR')}</a>
+      <h2>${more ? 'Заход на сегодня готов!' : 'На сегодня всё!'}</h2>
+      <p class="muted">${more ? `Вы прошли блок из ${DAILY_CARD_LIMIT} карточек. В очереди ещё ${more} — можно продолжить сейчас или вернуться завтра.` : 'Повторение на сегодня закончено. Новые слова приходят из уроков — карточки с ними появятся завтра.'}</p>
+      <div class="row center" style="margin-top:8px;gap:8px">
+        ${more ? `<button type="button" class="btn primary" id="moreCards">Ещё ${Math.min(more, DAILY_CARD_LIMIT)} карточек</button>` : ''}
+        <a class="btn ${more ? 'soft' : 'primary big'}" href="#/" style="${more ? '' : 'max-width:340px'}">К плану на сегодня ${ico('arrowR')}</a>
+      </div>
       <div class="row center" style="margin-top:10px">
         <a class="btn sm soft" href="#/review">${ico('pen')} Свободный повтор</a>
         <a class="btn sm soft" href="#/phrases">${ico('chat')} Фразы</a>
         <a class="btn sm soft" href="#/tones">${ico('wave')} Тоны</a>
       </div>
     </div>`;
+    const mc = document.getElementById('moreCards');
+    if (mc) mc.onclick = () => { session = null; renderLearn(); };
     session = null;
     setFocus(false);
     return;
@@ -792,9 +898,9 @@ function renderLearn() {
   if (mode === 'read') {
     front = `${hanziDisplay(w.hz, { phrase: isPhrase })}${S.settings.showPinyin || rv ? pyLine : ''}`;
   } else if (mode === 'listen') {
-    front = rv ? `${hanziDisplay(w.hz, { phrase: isPhrase })}${pyLine}` : `<div>${playBtn(w.hz, 'big')}</div><div class="hint">Послушайте и вспомните значение</div>`;
+    front = rv ? `${hanziDisplay(w.hz, { phrase: isPhrase })}${pyLine}` : `<div class="row center">${playBtn(w.hz, 'big')}${slowBtn(w.hz, '')}</div><div class="hint">Послушайте и вспомните значение</div>`;
   } else {
-    front = `<div class="prompt">${esc(w.ru)}</div>${rv ? '' : '<div class="hint">Скажите вслух по-китайски, потом проверьте</div>'}`;
+    front = `<div class="prompt">${esc(w.ru)}</div>${rv ? '' : '<div class="hint">Скажите вслух по-китайски, затем нажмите «Показать ответ» и сверьтесь с озвучкой</div>'}`;
     if (rv) front += `<div class="reveal-in">${hanziDisplay(w.hz, { phrase: isPhrase })}${pyLine}</div>`;
   }
   const back = rv && mode !== 'speak' ? `<div class="ru reveal-in">${esc(w.ru)}</div>` : '';
@@ -1848,6 +1954,7 @@ function renderTones() {
     b.onclick = () => {
       q.chosen = b.dataset.opt;
       T.total++;
+      today().tones = (today().tones || 0) + 1;
       if (q.chosen === q.right) { T.right++; T.cur = (T.cur || 0) + 1; T.best = Math.max(T.best, T.cur); } else T.cur = 0;
       save(); renderTones(); speak(q.w.hz);
     };
@@ -1976,8 +2083,8 @@ function renderSettings() {
       </div>
       <div class="field">
         <label class="lbl">Режим карточек</label>
-        <div class="seg" id="mode">${[['adaptive', 'Адаптивный'], ['type', 'Пишу ответ'], ['mixed', 'Смешанный'], ['read', 'Читаю'], ['listen', 'Слушаю'], ['speak', 'Говорю']].map(([k, n]) => `<button type="button" data-m="${k}" class="${st.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-        <p class="hint-sub">«Адаптивный»: сложность растёт со зрелостью слова (новые — ввод по-русски, 3+ дня — пропуск в предложении и диктант на слух, 14+ дней — диктант и речь). «Пишу ответ»: всегда ввод по-русски.</p>
+        <div class="seg" id="mode">${[['voice', 'Слух и речь'], ['adaptive', 'Адаптивный'], ['type', 'Пишу ответ'], ['mixed', 'Смешанный'], ['read', 'Читаю'], ['listen', 'Слушаю'], ['speak', 'Говорю']].map(([k, n]) => `<button type="button" data-m="${k}" class="${st.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <p class="hint-sub">«Слух и речь» (рекомендуется для разговорного): чередует «звук → смысл» и «скажи вслух → сверься с озвучкой». «Адаптивный» и «Пишу ответ» — для тренировки ввода иероглифов.</p>
       </div>
       <div class="field">
         <label class="lbl">Сложность грамматики (домашка и повтор)</label>
