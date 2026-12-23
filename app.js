@@ -1200,7 +1200,7 @@ function reviewSets() {
   return sets;
 }
 let rv = null; // текущая тренировка слов
-let reviewTab = 'words'; // words | grammar
+let reviewTab = 'all'; // all | words | grammar
 function chip(key, set) {
   const n = set.words.length;
   const sm = set.sitId && SIT_META[set.sitId] ? ico(SIT_META[set.sitId].ic) + ' ' : '';
@@ -1236,7 +1236,7 @@ function closeModal() {
   if (wp) wp.remove();
   document.body.classList.remove('modal-open');
 }
-function openDatesModal(dates, sets) {
+function openDatesModal(dates, sets, onPick) {
   closeModal();
   const wrap = document.createElement('div');
   wrap.id = 'appModal';
@@ -1256,7 +1256,7 @@ function openDatesModal(dates, sets) {
   document.body.classList.add('modal-open');
   const bind = () => {
     wrap.querySelectorAll('[data-set]').forEach((b) => {
-      b.onclick = () => { closeModal(); startReview(sets[b.dataset.set]); };
+      b.onclick = () => { closeModal(); if (onPick) onPick(b.dataset.set); else startReview(sets[b.dataset.set]); };
     });
   };
   bind();
@@ -1326,10 +1326,15 @@ function renderReview(arg) {
   if (arg === 'g') reviewTab = 'grammar';
   const dueG = typeof dueGram === 'function' ? dueGram().length : 0;
   const tabBar = `<div class="seg review-tabs" id="rvTab">
+    <button type="button" data-rt="all" class="${reviewTab === 'all' ? 'on' : ''}">${ico('spark')} Всё</button>
     <button type="button" data-rt="words" class="${reviewTab === 'words' ? 'on' : ''}">${ico('pen')} Слова</button>
     <button type="button" data-rt="grammar" class="${reviewTab === 'grammar' ? 'on' : ''}">${ico('layers')} Грамматика${dueG ? ` <span class="tab-dot">${dueG}</span>` : ''}</button>
   </div>`;
 
+  if (reviewTab === 'all') {
+    renderAllReviewHub(tabBar);
+    return;
+  }
   if (reviewTab === 'grammar' && typeof gramTopics === 'function') {
     renderGrammarReviewHub(tabBar);
     mountResume('gram');
@@ -1679,8 +1684,10 @@ function saveMixDraft() {
   else delete S.mixDraft;
   save();
 }
-function makeMixToneItem(len) {
-  let pool = TONE_POOL.filter((w) => [...w.hz].length === len);
+function makeMixToneItem(len, customWords) {
+  let pool = (customWords && customWords.length ? customWords.filter((w) => TONE_POOL.includes(w) && [...w.hz].length === len) : []);
+  if (!pool.length && customWords && customWords.length) pool = customWords.filter((w) => TONE_POOL.includes(w));
+  if (!pool.length) pool = TONE_POOL.filter((w) => [...w.hz].length === len);
   const conf = topToneConfusion();
   if (conf && Math.random() < 0.5) {
     const [a] = conf.pair.split('->').map(Number);
@@ -1688,46 +1695,57 @@ function makeMixToneItem(len) {
     if (targeted.length) pool = targeted;
   }
   const w = pick(pool);
+  const actualLen = [...w.hz].length;
   const right = tonesOf(w.py).join('-');
   const opts = new Set([right]);
-  const allowed = len === 1 ? [1, 2, 3, 4] : [1, 2, 3, 4, 5];
+  const allowed = actualLen === 1 ? [1, 2, 3, 4] : [1, 2, 3, 4, 5];
   while (opts.size < 4) {
     const t = tonesOf(w.py).map((x) => x);
-    const k = Math.floor(Math.random() * len);
+    const k = Math.floor(Math.random() * actualLen);
     t[k] = pick(allowed.filter((a) => a !== t[k] && !(k === 0 && a === 5)));
     if (t.join('-') !== '3-3') opts.add(t.join('-'));
   }
-  return { kind: 'tone', wId: w.id, len, right, opts: shuffle([...opts]), gender: pick(['f', 'm']) };
+  return { kind: 'tone', wId: w.id, len: actualLen, right, opts: shuffle([...opts]), gender: pick(['f', 'm']) };
 }
-function startUnifiedReview(size = 18) {
+function startUnifiedReview(arg = 18) {
+  const opts = typeof arg === 'number' ? { size: arg } : (arg || {});
+  const size = opts.size || 18;
+  const title = opts.title || 'Общий повтор';
   const nWords = Math.round(size * 0.5);
   const nGram = Math.round(size * 0.28);
   const nTones = Math.max(2, size - nWords - nGram);
 
-  // 1. Слова: сначала просроченные, затем ошибки, затем изученные, иначе HSK 1
+  // 1. Слова: либо из выбранного фильтра (урок/день/уровень), либо общий пул
   const wPool = [];
   const addW = (arr) => arr.forEach((w) => { if (w && !wPool.includes(w)) wPool.push(w); });
-  addW(shuffle(dueCards()));
-  addW((S.mistakes || []).map((id) => WORD_BY_ID[id]).filter(Boolean));
-  addW(shuffle(enabledWords().filter((w) => S.cards[w.id])));
-  if (wPool.length < nWords) addW(shuffle(DECKS.hsk1.words));
+  if (opts.words && opts.words.length) {
+    addW(shuffle([...opts.words]));
+  } else {
+    addW(shuffle(dueCards()));
+    addW((S.mistakes || []).map((id) => WORD_BY_ID[id]).filter(Boolean));
+    addW(shuffle(enabledWords().filter((w) => S.cards[w.id])));
+    if (wPool.length < nWords) addW(shuffle(DECKS.hsk1.words));
+  }
   const wordItems = wPool.slice(0, nWords).map((w) => ({ kind: 'word', id: w.id, wmode: pick(['listen', 'speak']) }));
 
-  // 2. Грамматика: просроченные темы → начатые → первые уроки HSK 1
+  // 2. Грамматика: либо по выбранному фильтру, либо просроченные/начатые
   let gramItems = [];
   if (typeof buildGramDrill === 'function' && typeof gramTopics === 'function') {
-    let gTopics = typeof dueGram === 'function' ? dueGram() : [];
-    if (!gTopics.length && typeof startedGram === 'function') gTopics = startedGram();
-    if (!gTopics.length) gTopics = gramTopics().filter((g) => g.lvl === 1).slice(0, 4);
+    let gTopics = opts.topics && opts.topics.length ? opts.topics : [];
+    if (!gTopics.length && !opts.words) {
+      gTopics = typeof dueGram === 'function' ? dueGram() : [];
+      if (!gTopics.length && typeof startedGram === 'function') gTopics = startedGram();
+      if (!gTopics.length) gTopics = gramTopics().filter((g) => g.lvl === 1).slice(0, 4);
+    }
     if (gTopics.length) {
       const tasks = buildGramDrill(gTopics, { diff: S.settings.gramDiff || 'normal', size: nGram });
       gramItems = tasks.map((task) => ({ kind: 'gram', task }));
     }
   }
 
-  // 3. Тоны: пополам 1 слог и 2 слога
+  // 3. Тоны: из тех же слов, если задан фильтр
   const toneItems = [];
-  for (let i = 0; i < nTones; i++) toneItems.push(makeMixToneItem(i % 2 === 0 ? 1 : 2));
+  for (let i = 0; i < nTones; i++) toneItems.push(makeMixToneItem(i % 2 === 0 ? 1 : 2, opts.words || null));
 
   // Чередуем в единой ленте
   const items = [];
@@ -1738,10 +1756,96 @@ function startUnifiedReview(size = 18) {
     if (ti < toneItems.length) items.push(toneItems[ti++]);
     if (gi < gramItems.length) items.push(gramItems[gi++]);
   }
-  mrv = { items, i: 0, stats: { w: 0, wOk: 0, g: 0, gOk: 0, t: 0, tOk: 0 }, revealed: false, gState: null, tChosen: null };
+  mrv = { title, items, i: 0, stats: { w: 0, wOk: 0, g: 0, gOk: 0, t: 0, tOk: 0 }, revealed: false, gState: null, tChosen: null };
   saveMixDraft();
   if (location.hash === '#/review/all') renderUnifiedReview();
   else location.hash = '#/review/all';
+}
+function renderAllReviewHub(tabBar) {
+  const sets = reviewSets();
+  const dates = reviewDates(sets);
+  const topDates = dates.slice(0, 5);
+  const restDates = dates.length - topDates.length;
+  const allTopics = typeof gramTopics === 'function' ? gramTopics() : [];
+  const startForDate = (setKey) => {
+    const s = sets[setKey];
+    if (!s || !s.words.length) return;
+    const dayKey = setKey.split(':')[1];
+    // Темы грамматики из уроков, пройденных в этот день, или чьи слова совпадают
+    const dayLessons = course().filter((L) => lessonState(L) && lessonState(L).date === dayKey).map((L) => L.key);
+    let topics = allTopics.filter((g) => dayLessons.includes(g.lessonKey));
+    if (!topics.length) topics = typeof startedGram === 'function' ? startedGram() : [];
+    startUnifiedReview({ title: `${s.name} (всё)`, words: s.words, topics, size: 18 });
+  };
+  const startForLesson = (L) => {
+    const words = L.ids.map((id) => WORD_BY_ID[id]).filter(Boolean);
+    const topics = allTopics.filter((g) => g.lessonKey === L.key);
+    startUnifiedReview({ title: `${lessonName(L)} · ${L.zh}`, words, topics, size: 18 });
+  };
+  const startForLevel = (k, onlyStarted) => {
+    const lv = DECKS[k].level;
+    const words = onlyStarted ? sets['started:' + k].words : sets['all:' + k].words;
+    const doneKeys = new Set(Object.keys(S.course || {}));
+    const topics = allTopics.filter((g) => g.lvl === lv && (!onlyStarted || doneKeys.has(g.lessonKey) || (S.gram && S.gram[g.id])));
+    startUnifiedReview({ title: `${DECKS[k].name}: ${onlyStarted ? 'начатые' : 'всё'}`, words, topics, size: 18 });
+  };
+
+  app.innerHTML = `<div class="row between" style="margin-bottom:8px"><h1 style="margin:0">Повтор</h1>${tabBar}</div>
+    <p class="lead">Повторяйте <b>слова, тоны и грамматику вместе</b> — за любой конкретный урок, день или уровень HSK.</p>
+    <div class="card plan-card" style="margin-bottom:14px">
+      <div class="row between" style="gap:10px;flex-wrap:wrap">
+        <div>
+          <div class="eyebrow">Рекомендуется каждый день</div>
+          <b>${S.mixDraft ? `Незаконченный: ${esc(S.mixDraft.title || 'Общий повтор')}` : 'Общий микс дня: слова + тоны + грамматика'}</b>
+          <div class="muted small">${S.mixDraft ? `Осталось заданий: ${S.mixDraft.items.length - S.mixDraft.i}` : '18 заданий из просроченных слов, тонов и грамматики'}</div>
+        </div>
+        <div class="row" style="gap:8px">
+          ${S.mixDraft ? `<button type="button" class="btn primary" id="mixResume">${ico('repeat')} Продолжить</button><button type="button" class="btn soft" id="mixNew">Заново</button>`
+            : `<button type="button" class="btn primary" id="mixNew">${ico('spark')} Начать микс дня</button>`}
+        </div>
+      </div>
+    </div>
+    <h2>По урокам</h2>
+    <div class="card">${lessonReviewBox(sets)}</div>
+    <div class="sec-head"><h2>По дням</h2>${dates.length ? `<span class="sec-meta">${dates.length} ${dates.length === 1 ? 'день' : dates.length < 5 ? 'дня' : 'дней'}</span>` : ''}</div>
+    ${topDates.length ? `<div class="card flush">${dateRowsHtml(topDates)}</div>
+      ${restDates > 0 ? `<button type="button" class="btn soft" id="allDatesBtn" style="width:100%;margin-top:-4px">${ico('calendar')} Все даты (ещё ${restDates})</button>` : ''}`
+      : '<p class="muted small">Здесь появятся дни занятий, как только вы пройдёте первые уроки или карточки.</p>'}
+    <h2>По уровням HSK</h2>
+    <div class="chips">${HSK_DECKS.flatMap((k) => [
+      `<button type="button" class="chip" data-all-lvl="${k}:1" ${sets['started:' + k].words.length ? '' : 'disabled'}>${DECKS[k].name}: начатые <b>${sets['started:' + k].words.length}</b></button>`,
+      `<button type="button" class="chip" data-all-lvl="${k}:0">${DECKS[k].name}: всё <b>${sets['all:' + k].words.length}</b></button>`,
+    ]).join('')}</div>`;
+
+  app.querySelectorAll('#rvTab [data-rt]').forEach((b) => { b.onclick = () => { reviewTab = b.dataset.rt; renderReview(); }; });
+  const mn = document.getElementById('mixNew');
+  if (mn) mn.onclick = () => startUnifiedReview(18);
+  const mr = document.getElementById('mixResume');
+  if (mr) mr.onclick = () => { mrv = S.mixDraft; location.hash = '#/review/all'; };
+  const lgo = document.getElementById('lgo');
+  if (lgo) {
+    lgo.textContent = 'Повторить всё';
+    lgo.onclick = () => {
+      const k = document.getElementById('lsel').value;
+      S.lastLessonReview = k; save();
+      if (sets[k] && sets[k].L) startForLesson(sets[k].L);
+    };
+  }
+  app.querySelectorAll('[data-set]').forEach((b) => {
+    b.onclick = () => {
+      const k = b.dataset.set;
+      if (k.startsWith('lesson:') && sets[k] && sets[k].L) startForLesson(sets[k].L);
+      else if (k.startsWith('new:') || k.startsWith('seen:')) startForDate(k);
+    };
+  });
+  app.querySelectorAll('[data-all-lvl]').forEach((b) => {
+    b.onclick = () => {
+      const [k, st] = b.dataset.allLvl.split(':');
+      startForLevel(k, st === '1');
+    };
+  });
+  const adBtn = document.getElementById('allDatesBtn');
+  if (adBtn) adBtn.onclick = () => openDatesModal(dates, sets, startForDate);
 }
 function renderUnifiedReview() {
   if (!mrv && S.mixDraft) mrv = S.mixDraft;
