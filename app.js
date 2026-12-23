@@ -1776,7 +1776,8 @@ function toneSvg(n, size = 40) {
   const staff = '<line class="staff" x1="4" y1="9.5" x2="36" y2="9.5"/><line class="staff" x1="4" y1="17" x2="36" y2="17"/><line class="staff" x1="4" y1="24.5" x2="36" y2="24.5"/><line class="staff" x1="4" y1="32" x2="36" y2="32"/>';
   return `<svg class="tone-svg t${n}" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${staff}${TONE_CURVE[n] || ''}</svg>`;
 }
-const TONE_POOL = ALL_WORDS.filter((w) => w.deck !== 'phr' && [...w.hz].length <= 2 && [...w.hz].length === tonesOf(w.py).length && !/儿$/.test(w.hz));
+// Без слов с тональными сандхи (3+3, 不, 一): на слух они звучат не так, как пишутся, и дают «неверно» за верный ответ
+const TONE_POOL = ALL_WORDS.filter((w) => w.deck !== 'phr' && [...w.hz].length <= 2 && [...w.hz].length === tonesOf(w.py).length && !/儿$/.test(w.hz) && !/[不一]/.test(w.hz) && tonesOf(w.py).join('-') !== '3-3');
 let toneQ = null;
 function newToneQ(len) {
   const pool = TONE_POOL.filter((w) => [...w.hz].length === len);
@@ -1789,7 +1790,7 @@ function newToneQ(len) {
     const k = Math.floor(Math.random() * len);
     t[k] = pick(allowed.filter((a) => a !== t[k] && !(k === 0 && a === 5)));
     if (len === 2 && Math.random() < 0.4) { const k2 = 1 - k; t[k2] = pick(allowed.filter((a) => !(k2 === 0 && a === 5))); }
-    opts.add(t.join('-'));
+    if (t.join('-') !== '3-3') opts.add(t.join('-'));
   }
   toneQ = { w, len, right, opts: shuffle([...opts]), chosen: null };
 }

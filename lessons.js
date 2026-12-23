@@ -349,7 +349,12 @@ function lsWords(head) {
     if (isBlockEnd && ls.words.length >= 3) {
       const start = Math.floor(ls.i / BLOCK) * BLOCK;
       const slice = ls.words.slice(start, ls.i + 1).map((x) => x.id);
-      const optsPool = slice.length >= 3 ? slice : ls.words.slice(0, Math.min(4, ls.words.length)).map((x) => x.id);
+      // варианты = все слова блока + добивка другими словами урока до 4 (с уникальным переводом), чтобы верный ответ всегда был среди вариантов
+      const optsPool = [...slice];
+      for (const x of shuffle(ls.words.filter((x) => !slice.includes(x.id)))) {
+        if (optsPool.length >= 4) break;
+        if (!optsPool.some((id) => WORD_BY_ID[id].ru === x.ru)) optsPool.push(x.id);
+      }
       ls.wCheck = { ids: shuffle([...slice]), opts: shuffle([...optsPool]), idx: 0, chosen: null, afterI: ls.i };
       drawLesson();
     } else if (ls.i < ls.words.length - 1) {
@@ -606,7 +611,7 @@ function makeToneQs(words) {
       const t = tonesOf(w.py);
       const k = Math.floor(Math.random() * len);
       t[k] = pick(allowed.filter((a) => a !== t[k] && !(k === 0 && a === 5)));
-      opts.add(t.join('-'));
+      if (t.join('-') !== '3-3') opts.add(t.join('-')); // 3+3 звучит как 2+3 — такой вариант неотличим на слух
     }
     return { w, right, opts: shuffle([...opts]), chosen: null };
   });
@@ -753,6 +758,7 @@ function lsQuiz(head) {
 }
 
 /* 7. Домашнее задание — в духе рабочей тетради HSK */
+function uniqBy(arr, f) { const seen = new Set(); return arr.filter((x) => { const k = f(x); if (seen.has(k)) return false; seen.add(k); return true; }); }
 function hzOnly(s) { return [...s].filter((c) => /[一-鿿]/.test(c)); }
 function chunkSentence(ex) {
   if (/[A-Za-z0-9]/.test(ex[0])) return null;
@@ -777,7 +783,7 @@ function makeHomework(L) {
   const tasks = [];
   // 1) Аудирование по диалогу (2)
   tasks.push(...take(L.dlg.map((d) => d.slice(1)), 2, (e) => {
-    const others = shuffle(sents.filter((x) => x[2] !== e[2])).slice(0, 2);
+    const others = uniqBy(shuffle(sents.filter((x) => x[2] !== e[2] && x[0] !== e[0])), (x) => x[2]).slice(0, 2);
     if (others.length < 2) return null;
     return { type: 'listen', ex: e, opts: shuffle([e, ...others]) };
   }));
@@ -785,7 +791,7 @@ function makeHomework(L) {
   //    парные союзы, найди ошибку, умный пропуск, активный ввод конструкции, порядок слов с ловушкой, перевод)
   const diff = (S.settings && S.settings.gramDiff) || 'normal';
   const topics = gramTopics().filter((g) => g.lessonKey === L.key);
-  const perTopic = topics.length <= 2 ? 4 : 3;
+  const perTopic = topics.length <= 2 ? 3 : 2;
   topics.forEach((tp) => {
     tasks.push(...makeTopicTasks(tp, { diff, count: perTopic, used }));
   });
@@ -793,7 +799,7 @@ function makeHomework(L) {
   const lw = L.ids.map((id) => WORD_BY_ID[id]).filter((w) => !/[…]/.test(w.hz));
   tasks.push(...take(sents, 2, (e) => {
     const ch = chunkSentence(e) || [];
-    const w = shuffle(lw.filter((x) => ch.includes(x.hz) || ([...x.hz].length > 1 && e[0].includes(x.hz))))[0];
+    const w = shuffle(lw.filter((x) => (ch.includes(x.hz) || ([...x.hz].length > 1 && e[0].includes(x.hz))) && e[0].split(x.hz).length === 2))[0];
     if (!w) return null;
     const opts = shuffle([w.hz, ...shuffle(lw.filter((x) => x !== w && !e[0].includes(x.hz))).slice(0, 3).map((x) => x.hz)]);
     if (opts.length < 3) return null;
@@ -810,7 +816,7 @@ function makeHomework(L) {
   // 5) Перевод-выбор из диалога, если заданий ещё мало
   if (tasks.length < 8) {
     tasks.push(...take(sents, 1, (e) => {
-      const others = shuffle([...sents, ...levelSents].filter((x) => x[0] !== e[0])).slice(0, 2);
+      const others = uniqBy(shuffle([...sents, ...levelSents].filter((x) => x[0] !== e[0] && x[2] !== e[2])), (x) => x[0]).slice(0, 2);
       return { type: 'pick', ex: e, opts: shuffle([e, ...others]) };
     }));
   }
