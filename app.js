@@ -659,8 +659,16 @@ function buildDailyPlan() {
     href: draft ? '#/lessons/resume' : `#/lessons/${nextL.n}`,
     ic: 'book',
   });
-  // 3. Повтор диалога (1 / 3 / 7 дней)
-  if (dlgDue.length) {
+  // 3. Повтор диалога (максимум 1 в день)
+  if (t.dlgDone) {
+    items.push({
+      done: true,
+      title: 'Диалог на слух',
+      sub: 'На сегодня прослушан',
+      href: '#/',
+      ic: 'volume',
+    });
+  } else if (dlgDue.length) {
     const dl = dlgDue[0];
     const step = ((S.dlgRev || {})[dl.key] || {}).step || 0;
     items.push({
@@ -683,10 +691,68 @@ function buildDailyPlan() {
   const nextStep = items.find((x) => !x.done) || null;
   return { items, doneCount, total: items.length, nextStep };
 }
+let planDayKey = null; // null = сегодня, либо 'YYYY-MM-DD'
+function planDayList() {
+  const tk = todayKey();
+  const keys = Object.keys(S.days || {}).filter((k) => k && k !== tk).sort().reverse();
+  return [tk, ...keys];
+}
+function planDayLabel(k) {
+  const tk = todayKey();
+  if (k === tk) return 'Сегодня';
+  const d = daysBetween(k, tk);
+  if (d === 1) return 'Вчера';
+  if (d === 2) return 'Позавчера';
+  return dayLabel(k);
+}
 function dailyPlanCard() {
+  const days = planDayList();
+  const curKey = planDayKey && days.includes(planDayKey) ? planDayKey : days[0];
+  const idx = days.indexOf(curKey);
+  const isToday = curKey === days[0];
+  const switcher = days.length > 1 ? `<div class="row" style="gap:6px;margin-bottom:10px;align-items:center">
+    <button type="button" class="btn sm soft" id="planPrev" ${idx >= days.length - 1 ? 'disabled' : ''} aria-label="Предыдущий день">${ico('arrowL')}</button>
+    <select id="planDaySel" aria-label="Выбрать день маршрута" style="flex:1;min-width:0">${days.map((k) => `<option value="${k}" ${k === curKey ? 'selected' : ''}>${esc(planDayLabel(k))} (${k})</option>`).join('')}</select>
+    <button type="button" class="btn sm soft" id="planNext" ${idx <= 0 ? 'disabled' : ''} aria-label="Следующий день">${ico('arrowR')}</button>
+  </div>` : '';
+
+  if (!isToday) {
+    const dInfo = (S.days && S.days[curKey]) || { rev: 0, new: 0 };
+    const sets = reviewSets();
+    const seenSet = sets['seen:' + curKey] || sets['new:' + curKey];
+    const dayLessons = course().filter((L) => lessonState(L) && lessonState(L).date === curKey);
+    return `<div class="card plan-card" id="planCard">
+      ${switcher}
+      <div class="row between" style="margin-bottom:8px">
+        <div><div class="eyebrow">Маршрут за ${esc(planDayLabel(curKey).toLowerCase())}</div><h2 style="margin:2px 0 0">${esc(planDayLabel(curKey))}</h2></div>
+        <span class="pill tnum">Повторено: ${dInfo.rev || 0}</span>
+      </div>
+      <div class="plan-list">
+        ${seenSet ? `<button type="button" class="plan-item cur" id="planPastMix" style="border:0;text-align:left;cursor:pointer;width:100%">
+          <span class="plan-mk">${ico('repeat')}</span>
+          <span class="plan-body"><b>Повторить всё за этот день</b><small>Слова (${seenSet.words.length}), тоны и грамматика вместе</small></span>
+          <span class="plan-go">${ico('chevR')}</span>
+        </button>` : '<p class="muted small" style="margin:4px 0">За этот день нет сохранённых слов.</p>'}
+        ${dayLessons.map((L) => `
+          <a class="plan-item" href="#/lessons/i${L.n}">
+            <span class="plan-mk">${ico('book')}</span>
+            <span class="plan-body"><b>${esc(lessonName(L))} · ${esc(L.zh)}</b><small>Открыть урок и повторить</small></span>
+            <span class="plan-go">${ico('chevR')}</span>
+          </a>
+          <a class="plan-item" href="#/lessons/listen${L.n}">
+            <span class="plan-mk">${ico('volume')}</span>
+            <span class="plan-body"><b>Диалог на слух · Урок ${L.num}${L.part ? '.' + L.part : ''}</b><small>Послушать диалог этого урока</small></span>
+            <span class="plan-go">${ico('chevR')}</span>
+          </a>`).join('')}
+      </div>
+      <p class="muted small" style="margin:10px 0 0">Свайпайте влево/вправо или выберите день сверху, чтобы переключаться между маршрутами.</p>
+    </div>`;
+  }
+
   const p = buildDailyPlan();
   const pct = Math.round((p.doneCount / p.total) * 100);
-  return `<div class="card plan-card">
+  return `<div class="card plan-card" id="planCard">
+    ${switcher}
     <div class="row between" style="margin-bottom:8px">
       <div><div class="eyebrow">План на сегодня · ~20 мин</div><h2 style="margin:2px 0 0">${p.nextStep ? 'Ваш маршрут' : 'План на сегодня выполнен!'}</h2></div>
       <span class="pill ${p.nextStep ? 'accent' : 'ok'} tnum">${p.doneCount} / ${p.total}</span>
@@ -701,6 +767,39 @@ function dailyPlanCard() {
     </div>
     ${p.nextStep ? `<a class="btn primary big" href="${p.nextStep.href}" style="margin-top:12px;width:100%">${p.doneCount ? 'Продолжить' : 'Начать'}: ${esc(p.nextStep.title)} ${ico('arrowR')}</a>` : ''}
   </div>`;
+}
+function bindDailyPlanEvents() {
+  const days = planDayList();
+  const curKey = planDayKey && days.includes(planDayKey) ? planDayKey : days[0];
+  const idx = days.indexOf(curKey);
+  const goDay = (k) => { planDayKey = k === days[0] ? null : k; renderHome(); };
+  const sel = document.getElementById('planDaySel');
+  if (sel) sel.onchange = () => goDay(sel.value);
+  const prev = document.getElementById('planPrev');
+  if (prev) prev.onclick = () => { if (idx < days.length - 1) goDay(days[idx + 1]); };
+  const next = document.getElementById('planNext');
+  if (next) next.onclick = () => { if (idx > 0) goDay(days[idx - 1]); };
+  const pm = document.getElementById('planPastMix');
+  if (pm) pm.onclick = () => {
+    const sets = reviewSets();
+    const s = sets['seen:' + curKey] || sets['new:' + curKey];
+    if (!s || !s.words.length) return;
+    const allTopics = typeof gramTopics === 'function' ? gramTopics() : [];
+    const dayLessons = course().filter((L) => lessonState(L) && lessonState(L).date === curKey).map((L) => L.key);
+    let topics = allTopics.filter((g) => dayLessons.includes(g.lessonKey));
+    if (!topics.length && typeof startedGram === 'function') topics = startedGram();
+    startUnifiedReview({ title: `${planDayLabel(curKey)} (всё)`, words: s.words, topics, size: 18 });
+  };
+  const card = document.getElementById('planCard');
+  if (card && days.length > 1) {
+    let sx = 0;
+    card.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
+    card.addEventListener('touchend', (e) => {
+      const dx = e.changedTouches[0].clientX - sx;
+      if (dx > 55 && idx < days.length - 1) goDay(days[idx + 1]);
+      else if (dx < -55 && idx > 0) goDay(days[idx - 1]);
+    }, { passive: true });
+  }
 }
 
 /* ---------- Главная ---------- */
@@ -834,6 +933,7 @@ function renderHome() {
 
     ${!('speechSynthesis' in window) || !voices.length ? `<div class="notice">${ico('info')}<span>Если звук не работает, нужен китайский голос в системе. На iPhone/Mac: Настройки → Универсальный доступ → Устно → Голоса → Китайский. На Android: установите «Синтез речи Google» и китайский язык.</span></div>` : ''}
   `;
+  bindDailyPlanEvents();
 }
 
 function levelBars() {
