@@ -558,7 +558,6 @@ function lsDialog(head) {
     </div>
     <div class="row actions">
       <button type="button" class="btn soft" id="prev">${ico('arrowL')} Слова</button>
-      ${mode === 'role' ? `<button type="button" class="btn soft" id="dayADone">Хватит на сегодня (День А)</button>` : ''}
       <button type="button" class="btn primary" id="next" style="flex:1">${mode === 'listen' ? 'Открыть текст' : mode === 'read' ? 'Ролевая игра' : 'К грамматике'} ${ico('arrowR')}</button>
     </div>`;
 
@@ -619,18 +618,6 @@ function lsDialog(head) {
     };
   });
   document.getElementById('prev').onclick = () => { ls.step = STEP.words; ls.i = ls.words.length - 1; drawLesson(); };
-  const dayA = document.getElementById('dayADone');
-  if (dayA) {
-    dayA.onclick = () => {
-      ls.step = STEP.grammar; ls.i = 0; ls.wCheck = null;
-      saveLessonDraft();
-      today().lessonPart = true;
-      save();
-      stopSpeech();
-      toast('День А пройден! Завтра продолжим с грамматики');
-      location.hash = '#/';
-    };
-  }
   document.getElementById('next').onclick = () => {
     if (mode === 'listen') { ls.dlgMode = 'read'; stopSpeech(); drawLesson(); }
     else if (mode === 'read') { ls.dlgMode = 'role'; stopSpeech(); drawLesson(); }

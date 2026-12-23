@@ -637,7 +637,7 @@ function buildDailyPlan() {
   const t = today();
   const draft = S.lessonDraft && course()[S.lessonDraft.n - 1] ? S.lessonDraft : null;
   const nextL = draft ? course()[draft.n - 1] : nextLesson();
-  const lessonDoneToday = !!t.lessonPart || Object.values(S.course || {}).some((r) => r && r.date === todayKey());
+  const lessonDoneToday = Object.values(S.course || {}).some((r) => r && r.date === todayKey());
   const dlgDue = dueDialogLessons();
   const tonesToday = t.tones || 0;
   const items = [];
@@ -650,12 +650,11 @@ function buildDailyPlan() {
     href: '#/review/all',
     ic: 'repeat',
   });
-  // 2. Урок (День А или День Б)
-  const isPartB = draft && draft.step >= 2;
+  // 2. Урок дня (1 день = 1 урок; если начали — можно продолжить)
   items.push({
     done: lessonDoneToday,
-    title: draft ? `Урок ${nextL.num}${nextL.part ? '.' + nextL.part : ''} · ${isPartB ? 'День Б' : 'День А'}` : `Урок ${nextL.num}${nextL.part ? '.' + nextL.part : ''} · День А`,
-    sub: lessonDoneToday ? 'Сегодняшняя часть пройдена' : isPartB ? 'Грамматика, речь, домашка · ~10 мин' : 'Слова и диалог на слух · ~10 мин',
+    title: `Урок ${nextL.num}${nextL.part ? '.' + nextL.part : ''} · ${nextL.zh}`,
+    sub: lessonDoneToday ? 'Урок на сегодня пройден' : draft ? `Продолжить урок · ${nextL.ru}` : `${nextL.ru} · ~15 мин`,
     href: draft ? '#/lessons/resume' : `#/lessons/${nextL.n}`,
     ic: 'book',
   });
@@ -725,14 +724,8 @@ function dailyPlanCard() {
   if (isFuture) {
     const off = -daysBetween(curKey, tk); // 1, 2, 3
     const c = course();
-    const draft = S.lessonDraft && c[S.lessonDraft.n - 1] ? S.lessonDraft : null;
-    const baseL = draft ? c[draft.n - 1] : nextLesson();
-    const basePartB = !!(draft && draft.step >= 2);
-    // Считаем, какой урок и часть (День А / День Б) приходятся на +off дней вперёд
-    const totalHalf = (basePartB ? 1 : 0) + off;
-    const lessonShift = Math.floor(totalHalf / 2);
-    const partB = totalHalf % 2 === 1;
-    const futL = c[Math.min(c.length - 1, baseL.n - 1 + lessonShift)];
+    const baseL = nextLesson();
+    const futL = c[Math.min(c.length - 1, baseL.n - 1 + off)];
     return `<div class="card plan-card" id="planCard">
       ${switcher}
       <div class="row between" style="margin-bottom:8px">
@@ -742,7 +735,7 @@ function dailyPlanCard() {
       <div class="plan-list">
         <a class="plan-item cur" href="#/lessons/${futL.n}">
           <span class="plan-mk">${ico('book')}</span>
-          <span class="plan-body"><b>Урок ${futL.num}${futL.part ? '.' + futL.part : ''} · ${partB ? 'День Б' : 'День А'} (${esc(futL.zh)})</b><small>${partB ? 'Грамматика, речь, домашка' : 'Слова и диалог на слух'} · ${esc(futL.ru)}</small></span>
+          <span class="plan-body"><b>Урок ${futL.num}${futL.part ? '.' + futL.part : ''} · ${esc(futL.zh)}</b><small>${esc(futL.ru)} · 1 урок</small></span>
           <span class="plan-go">${ico('chevR')}</span>
         </a>
         <a class="plan-item" href="#/review/all">
@@ -915,9 +908,7 @@ function renderHome() {
       <p class="muted" style="margin:8px 0 8px">Просто идите по блоку <b>«План на сегодня»</b> сверху вниз по одной кнопке:</p>
       <ol>
         <li><b>Общий повтор (~7 мин):</b> одна лента из слов (на слух и вслух), тонов и грамматики. Всё обязательно проговаривайте <b>вслух</b>.</li>
-        <li><b>Урок за 2 дня (~10 мин/день):</b>
-          <br><b>День А</b> — слова блоками по 5 + диалог в 3 шага: послушать вслепую → разобрать и прогнать <i>Shadowing</i> → ролевая игра. Затем нажмите «Хватит на сегодня».
-          <br><b>День Б</b> — продолжите с грамматики, тонов, записи голоса («Образец → Мой голос», работает без VPN) и домашки.</li>
+        <li><b>1 урок в день (~15 мин):</b> слова блоками по 5 → диалог (на слух → разбор и <i>Shadowing</i> → ролевая игра) → грамматика → тоны и запись голоса (работает без VPN) → домашка. Прогресс сохраняется автоматически — если не успели, продолжите позже.</li>
         <li><b>Повтор диалога на слух (~2 мин):</b> через 1, 3 и 7 дней пройденный диалог сам вернётся в план — слушайте его без текста.</li>
         <li><b>Тоны и звуки (~2 мин):</b> в первые 1–2 недели пройдите <b>Тоны → «Звуки (5 уроков)»</b> и <b>«Пары звуков»</b>, дальше хватит 5 вопросов в день.</li>
         <li><b>Дополнительно:</b> в <b>Повтор → «Всё»</b> можно прогнать конкретный урок, день или уровень HSK; перед походом в кафе, такси или к врачу откройте <b>Фразы</b>.</li>
