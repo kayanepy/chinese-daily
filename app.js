@@ -621,9 +621,14 @@ function dueDialogLessons() {
   return course().filter((L) => {
     const st = lessonState(L);
     if (!st || !st.date) return false;
+    // Берём только недавние уроки (за последние 14 дней), чтобы старые уроки HSK 1 не вылезали в план
+    if (daysBetween(st.date, tk) > 14) return false;
     const r = rev[L.key] || { step: 0, last: st.date };
     if (r.step >= DLG_REV_DAYS.length) return false;
     return daysBetween(r.last || st.date, tk) >= DLG_REV_DAYS[r.step];
+  }).sort((a, b) => {
+    const da = lessonState(a).date || '', db = lessonState(b).date || '';
+    return db.localeCompare(da) || b.n - a.n; // сначала самые свежие пройденные уроки
   });
 }
 function buildDailyPlan() {
